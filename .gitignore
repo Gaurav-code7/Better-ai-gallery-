@@ -11,6 +11,9 @@ local.properties
 
 # Fetched dependencies, never committed
 app/src/main/cpp/llama.cpp/
+app/src/main/cpp/tts_engine/
+app/src/main/cpp/onnxruntime-android/
+app/src/main/jniLibs/
 app/src/main/assets/katex/
 app/src/main/assets/marked.min.js
 app/src/main/assets/purify.min.js

@@ -6,6 +6,9 @@ plugins {
 val enableVulkan = (project.findProperty("enableVulkan")?.toString() ?: "false").toBoolean()
 val vulkanGlslc = project.findProperty("vulkanGlslc")?.toString()?.takeIf { it.isNotBlank() }
 val vulkanIncludeDir = project.findProperty("vulkanIncludeDir")?.toString()?.takeIf { it.isNotBlank() }
+val enableTtsEngine = (project.findProperty("enableTtsEngine")?.toString()
+    ?: if (file("src/main/cpp/tts_engine/CMakeLists.txt").exists() &&
+        file("src/main/cpp/onnxruntime-android").exists()) "true" else "false").toBoolean()
 val abisProp = project.findProperty("abis")?.toString()?.takeIf { it.isNotBlank() }
     ?: if (enableVulkan) "arm64-v8a" else "arm64-v8a,x86_64"
 val abiList = abisProp.split(",").map { it.trim() }.filter { it.isNotEmpty() }
@@ -23,6 +26,7 @@ android {
         versionName = "2.0.0"
 
         buildConfigField("boolean", "VULKAN_COMPILED", enableVulkan.toString())
+        buildConfigField("boolean", "TTS_COMPILED", enableTtsEngine.toString())
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
         ndk { abiFilters.clear(); abiFilters += abiList }
@@ -31,6 +35,7 @@ android {
             cmake {
                 val args = mutableListOf(
                     "-DGGML_VULKAN=${if (enableVulkan) "ON" else "OFF"}",
+                    "-DTTS_ENGINE_ENABLED=${if (enableTtsEngine) "ON" else "OFF"}",
                     "-DGGML_NATIVE=OFF",
                     "-DGGML_OPENMP=OFF",
                     "-DGGML_BACKEND_DL=OFF",

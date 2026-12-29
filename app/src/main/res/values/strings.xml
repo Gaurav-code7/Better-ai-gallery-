@@ -33,4 +33,11 @@
     <string name="tts_permission">Text-to-speech unavailable</string>
     <string name="accessibility_mode">Accessibility mode</string>
     <string name="text_scale">Text size</string>
+    <string name="tts_no_reply">No assistant message to read yet.</string>
+    <string name="tts_settings_title">TTS engine</string>
+    <string name="tts_auto_read_on">Auto-read replies: ON</string>
+    <string name="tts_auto_read_off">Auto-read replies: OFF</string>
+    <string name="tts_load_manifest">Load Tts_gen manifest.json</string>
+    <string name="tts_loaded_toast">Tts_gen model loaded (%1$d Hz)</string>
+    <string name="tts_load_failed">Could not load TTS model</string>
 </resources>
