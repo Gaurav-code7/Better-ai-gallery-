@@ -136,16 +136,9 @@ class TtsEngine(private val context: Context) {
     private external fun nativeLastError(handle: Long): String
     private external fun nativeSampleRate(handle: Long): Int
     private external fun nativeLoadVoice(handle: Long, voiceId: String, mood: String?): Int
-    private external fun nativeRegisterVoice(
-        handle: Long,
-        voiceId: String,
-        refWavPath: String,
-        transcript: String,
-    ): Int
     private external fun nativePushStreamText(handle: Long, text: String): Int
     private external fun nativeFlushStream(handle: Long): Int
     private external fun nativePopAudioPcm(handle: Long, outBuffer: ShortArray, maxSamples: Int): Int
-    private external fun nativeSynthesizeText(handle: Long, text: String, outWavPath: String): Int
     private external fun nativeCancel(handle: Long): Int
 
     /** Prepares the optional Android system TTS fallback. */
@@ -212,20 +205,6 @@ class TtsEngine(private val context: Context) {
         }
     }
 
-    /** Registers a new reference WAV voice profile under voices_dir/<voiceId>/. */
-    fun registerVoice(voiceId: String, refWavPath: String, transcript: String): Boolean {
-        synchronized(handleLock) {
-            val h = handle
-            if (h == 0L) return false
-            val st = nativeRegisterVoice(h, voiceId, refWavPath, transcript)
-            if (st != TTS_OK) {
-                Log.w(TAG, "registerVoice($voiceId) failed: ${nativeLastError(h)}")
-                return false
-            }
-            return true
-        }
-    }
-
     /** Speaks a complete message immediately (interrupting any previous playback). */
     fun speak(text: String) {
         val clean = cleanForSpeech(text)
@@ -270,15 +249,6 @@ class TtsEngine(private val context: Context) {
         }
     }
 
-    /** Synthesizes text directly to a WAV file using Tts_gen. */
-    fun synthesizeToFile(text: String, outWavPath: String): Boolean {
-        synchronized(handleLock) {
-            val h = handle
-            if (h == 0L || !voiceLoaded) return false
-            return nativeSynthesizeText(h, cleanForSpeech(text), outWavPath) == TTS_OK
-        }
-    }
-
     /** Immediately stops active synthesis and audio playback. */
     fun stop() {
         playbackJob?.cancel()
@@ -314,11 +284,6 @@ class TtsEngine(private val context: Context) {
             systemTts = null
             systemTtsReady = false
         }
-    }
-
-    fun lastError(): String = synchronized(handleLock) {
-        if (handle == 0L) loadError ?: runCatching { nativeLastError(0L) }.getOrDefault("")
-        else runCatching { nativeLastError(handle) }.getOrDefault("")
     }
 
     private fun ensurePlaybackLoop() {

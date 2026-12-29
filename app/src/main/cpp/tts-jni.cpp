@@ -180,18 +180,6 @@ jint native_load_voice(JNIEnv *env, jobject /*thiz*/, jlong ptr,
         handle, voice_id.c_str(), mood.empty() ? nullptr : mood.c_str()));
 }
 
-jint native_register_voice(JNIEnv *env, jobject /*thiz*/, jlong ptr,
-                           jstring j_voice_id, jstring j_ref_wav,
-                           jstring j_transcript) {
-    tts_handle_t *handle = to_handle(ptr);
-    if (!handle) return static_cast<jint>(TTS_ERR_INVALID_ARGUMENT);
-    const std::string voice_id = jstring_to_utf8(env, j_voice_id);
-    const std::string ref_wav = jstring_to_utf8(env, j_ref_wav);
-    const std::string transcript = jstring_to_utf8(env, j_transcript);
-    return static_cast<jint>(tts_register_voice(
-        handle, voice_id.c_str(), ref_wav.c_str(), transcript.c_str()));
-}
-
 jint native_push_stream_text(JNIEnv *env, jobject /*thiz*/, jlong ptr,
                              jstring j_text) {
     tts_handle_t *handle = to_handle(ptr);
@@ -223,16 +211,6 @@ jint native_pop_audio_pcm(JNIEnv *env, jobject /*thiz*/, jlong ptr,
     return count;
 }
 
-jint native_synthesize_text(JNIEnv *env, jobject /*thiz*/, jlong ptr,
-                            jstring j_text, jstring j_out_path) {
-    tts_handle_t *handle = to_handle(ptr);
-    if (!handle) return static_cast<jint>(TTS_ERR_INVALID_ARGUMENT);
-    const std::string text = jstring_to_utf8(env, j_text);
-    const std::string out_path = jstring_to_utf8(env, j_out_path);
-    return static_cast<jint>(tts_synthesize_text(
-        handle, text.c_str(), out_path.c_str(), nullptr, nullptr, nullptr));
-}
-
 jint native_cancel(JNIEnv * /*env*/, jobject /*thiz*/, jlong ptr) {
     tts_handle_t *handle = to_handle(ptr);
     if (!handle) return static_cast<jint>(TTS_ERR_INVALID_ARGUMENT);
@@ -247,14 +225,10 @@ const JNINativeMethod kMethods[] = {
     {"nativeSampleRate", "(J)I", reinterpret_cast<void *>(native_sample_rate)},
     {"nativeLoadVoice", "(JLjava/lang/String;Ljava/lang/String;)I",
      reinterpret_cast<void *>(native_load_voice)},
-    {"nativeRegisterVoice", "(JLjava/lang/String;Ljava/lang/String;Ljava/lang/String;)I",
-     reinterpret_cast<void *>(native_register_voice)},
     {"nativePushStreamText", "(JLjava/lang/String;)I",
      reinterpret_cast<void *>(native_push_stream_text)},
     {"nativeFlushStream", "(J)I", reinterpret_cast<void *>(native_flush_stream)},
     {"nativePopAudioPcm", "(J[SI)I", reinterpret_cast<void *>(native_pop_audio_pcm)},
-    {"nativeSynthesizeText", "(JLjava/lang/String;Ljava/lang/String;)I",
-     reinterpret_cast<void *>(native_synthesize_text)},
     {"nativeCancel", "(J)I", reinterpret_cast<void *>(native_cancel)},
 };
 
