@@ -18,6 +18,10 @@ require() {
 
 for abi in "${ABIS[@]}"; do
   require "lib/${abi}/libllamajni.so"
+  if echo "$LISTING" | grep -q "lib/${abi}/libttsjni.so"; then
+    require "lib/${abi}/libtts_engine.so"
+    require "lib/${abi}/libonnxruntime.so"
+  fi
 done
 require "assets/chat.html"
 require "assets/katex/katex.min.js"

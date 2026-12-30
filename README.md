@@ -69,6 +69,7 @@ Start small: Qwen2.5 1.5B, Gemma 2 2B or Llama 3.2 1B in `Q4_K_M`. The file shou
 
 ```bash
 bash scripts/fetch_llama_cpp.sh
+bash scripts/fetch_tts_engine.sh   # optional: bundles Gaurav-code7/Tts_gen + ONNX Runtime Android
 bash scripts/fetch_web_assets.sh
 gradle :app:assembleDebug -PenableVulkan=false
 ```

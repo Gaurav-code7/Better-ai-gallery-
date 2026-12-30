@@ -32,6 +32,7 @@ import com.localmind.app.engine.Accelerator
 import com.localmind.app.engine.LlamaEngine
 import com.localmind.app.engine.LoadResult
 import com.localmind.app.engine.ModelStore
+import com.localmind.app.engine.TtsEngine
 import com.localmind.app.engine.Turn
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -48,6 +49,7 @@ class MainActivity : AppCompatActivity() {
 
     private lateinit var b: ActivityMainBinding
     private val engine = LlamaEngine()
+    private lateinit var ttsEngine: TtsEngine
     private lateinit var store: ModelStore
     private val loadMutex = Mutex()
 
@@ -56,6 +58,7 @@ class MainActivity : AppCompatActivity() {
     private var genJob: Job? = null
     private var diagnostics = ""
     private val history = mutableListOf<Turn>()
+    private var autoReadTts = false
 
     /** System bar and IME insets, kept apart so either can update alone. */
     private var barTop = 0
@@ -66,6 +69,10 @@ class MainActivity : AppCompatActivity() {
     private val picker = registerForActivityResult(
         ActivityResultContracts.OpenDocument()
     ) { uri -> uri?.let { importModel(it) } }
+
+    private val ttsManifestPicker = registerForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri -> uri?.let { loadTtsManifest(it) } }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -83,6 +90,17 @@ class MainActivity : AppCompatActivity() {
 
         store = ModelStore(this)
         engine.init()
+        ttsEngine = TtsEngine(this).also { tts ->
+            tts.initFallback()
+            tts.onSpeakingChanged = { speaking ->
+                runOnUiThread {
+                    b.btnListen.setIconResource(if (speaking) R.drawable.ic_stop else R.drawable.ic_listen)
+                    b.btnListen.contentDescription = getString(
+                        if (speaking) R.string.tts_stop else R.string.action_listen
+                    )
+                }
+            }
+        }
         LlamaEngine.loadError?.let {
             b.tvModel.text = getString(R.string.engine_error_title)
             alert(getString(R.string.engine_error_title), "The inference library did not load:\n\n$it")
@@ -94,7 +112,15 @@ class MainActivity : AppCompatActivity() {
         b.modelCard.setOnClickListener { showDiagnostics() }
         b.btnImport.setOnClickListener { picker.launch(arrayOf("*/*")) }
         b.btnSend.setOnClickListener { onSend() }
-        b.btnStop.setOnClickListener { engine.stop() }
+        b.btnStop.setOnClickListener {
+            engine.stop()
+            ttsEngine.stop()
+        }
+        b.btnListen.setOnClickListener { onListenClick() }
+        b.btnListen.setOnLongClickListener {
+            showTtsSettingsDialog()
+            true
+        }
         b.etInput.setOnEditorActionListener { _, actionId, _ ->
             if (actionId == EditorInfo.IME_ACTION_SEND) { onSend(); true } else false
         }
@@ -279,22 +305,89 @@ class MainActivity : AppCompatActivity() {
         b.btnStop.isEnabled = true
         b.btnSend.isEnabled = false
 
+        val streamNativeTts = autoReadTts && ttsEngine.isNativeVoiceReady
+        if (autoReadTts) ttsEngine.stop()
+
         genJob = lifecycleScope.launch {
             try {
                 engine.generate(prompt).collect { piece ->
                     sb.append(piece)
                     tokens++
                     streamAssistant(sb.toString())
+                    if (streamNativeTts) ttsEngine.pushStreamText(piece)
                     if (tokens % 4 == 0) updateStats(tokens, started)
                 }
                 updateStats(tokens, started)
-                if (sb.isBlank()) streamAssistant("_(no output, try a shorter question)_")
-                else history.add(Turn("assistant", sb.toString()))
+                if (sb.isBlank()) {
+                    streamAssistant("_(no output, try a shorter question)_")
+                } else {
+                    val reply = sb.toString()
+                    history.add(Turn("assistant", reply))
+                    if (autoReadTts && !streamNativeTts) ttsEngine.speak(reply)
+                }
             } finally {
+                if (streamNativeTts) ttsEngine.flushStream()
                 // Finalises any equation that was held back mid stream.
                 b.webChat.evaluateJavascript("if(window.finishLast)finishLast();", null)
                 b.btnStop.isEnabled = false
                 b.btnSend.isEnabled = engine.isLoaded
+            }
+        }
+    }
+
+    // ------------------------------------------------------------- TTS
+
+    private fun onListenClick() {
+        if (ttsEngine.isSpeaking) {
+            ttsEngine.stop()
+            return
+        }
+        val lastReply = history.lastOrNull { it.role == "assistant" }?.content
+        if (lastReply.isNullOrBlank()) {
+            toast(getString(R.string.tts_no_reply))
+            return
+        }
+        ttsEngine.speak(lastReply)
+    }
+
+    private fun showTtsSettingsDialog() {
+        val autoLabel = getString(if (autoReadTts) R.string.tts_auto_read_on else R.string.tts_auto_read_off)
+        val items = mutableListOf(autoLabel)
+        if (ttsEngine.isNativeAvailable) {
+            items += getString(R.string.tts_load_manifest)
+        }
+        AlertDialog.Builder(this)
+            .setTitle("${getString(R.string.tts_settings_title)} · ${ttsEngine.usingBackendLabel}")
+            .setItems(items.toTypedArray()) { _, which ->
+                when (which) {
+                    0 -> {
+                        autoReadTts = !autoReadTts
+                        toast(getString(if (autoReadTts) R.string.tts_auto_read_on else R.string.tts_auto_read_off))
+                    }
+                    1 -> ttsManifestPicker.launch(arrayOf("application/json", "*/*"))
+                }
+            }
+            .setNegativeButton(R.string.diagnostics_close, null)
+            .show()
+    }
+
+    private fun loadTtsManifest(uri: Uri) {
+        lifecycleScope.launch {
+            val dest = withContext(Dispatchers.IO) {
+                val dir = File(filesDir, "tts_models").apply { mkdirs() }
+                val target = File(dir, "manifest.json")
+                contentResolver.openInputStream(uri)?.use { input ->
+                    target.outputStream().use { output -> input.copyTo(output) }
+                }
+                target
+            }
+            val result = withContext(Dispatchers.Default) {
+                ttsEngine.loadModel(dest.absolutePath)
+            }
+            if (result.ok) {
+                toast(getString(R.string.tts_loaded_toast, result.sampleRateHz))
+            } else {
+                alert(getString(R.string.tts_load_failed), result.error)
             }
         }
     }
@@ -353,6 +446,7 @@ class MainActivity : AppCompatActivity() {
         append("Cores: ${Runtime.getRuntime().availableProcessors()}\n")
         append("RAM: ${fmt(totalRam())} total, ${fmt(freeRam())} free\n")
         append("Backends: ${engine.backendList}\n")
+        append("TTS: ${ttsEngine.usingBackendLabel}\n")
         append("GPU offload supported: ${engine.supportsGpu()}\n\n")
         append("Model: ${f.name} (${fmt(f.length())})\n")
         append("Contents: ${engine.lastProbe.ifBlank { "not probed" }}\n")
@@ -424,6 +518,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         engine.stop()
+        ttsEngine.release()
         if (genJob?.isActive != true) engine.unload()
         super.onDestroy()
     }
