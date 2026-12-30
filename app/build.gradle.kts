@@ -13,6 +13,21 @@ val abisProp = project.findProperty("abis")?.toString()?.takeIf { it.isNotBlank(
     ?: if (enableVulkan) "arm64-v8a" else "arm64-v8a,x86_64"
 val abiList = abisProp.split(",").map { it.trim() }.filter { it.isNotEmpty() }
 
+// Optional stable release signing. When a keystore is provided (locally via
+// -PkeystoreFile/-PkeystorePassword/-PkeyAlias/-PkeyPassword, or in CI via the
+// KEYSTORE_FILE / KEYSTORE_PASSWORD / KEYSTORE_ALIAS / KEY_PASSWORD env vars),
+// the release build is signed with it so APKs update in place. Without one,
+// release builds fall back to the debug key and still install normally.
+val ksPath = project.findProperty("keystoreFile")?.toString()
+    ?: System.getenv("KEYSTORE_FILE")?.takeIf { it.isNotBlank() }
+val ksPassword = project.findProperty("keystorePassword")?.toString()
+    ?: System.getenv("KEYSTORE_PASSWORD")
+val ksAlias = project.findProperty("keyAlias")?.toString()
+    ?: System.getenv("KEYSTORE_ALIAS")
+val ksKeyPassword = project.findProperty("keyPassword")?.toString()
+    ?: System.getenv("KEY_PASSWORD")
+val useReleaseSigning = !ksPath.isNullOrBlank() && file(ksPath).exists()
+
 android {
     namespace = "com.localmind.app"
     compileSdk = 35
@@ -22,8 +37,8 @@ android {
         applicationId = "com.localmind.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 200
-        versionName = "2.0.0"
+        versionCode = 210
+        versionName = "2.1.0"
 
         buildConfigField("boolean", "VULKAN_COMPILED", enableVulkan.toString())
         buildConfigField("boolean", "TTS_COMPILED", enableTtsEngine.toString())
@@ -67,11 +82,22 @@ android {
         }
     }
 
+    signingConfigs {
+        create("release") {
+            if (useReleaseSigning) {
+                storeFile = file(ksPath!!)
+                storePassword = ksPassword
+                keyAlias = ksAlias
+                keyPassword = ksKeyPassword
+            }
+        }
+    }
+
     buildTypes {
         debug { isMinifyEnabled = false }
         release {
             isMinifyEnabled = false
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.getByName(if (useReleaseSigning) "release" else "debug")
         }
     }
 

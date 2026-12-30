@@ -1,9 +1,10 @@
 # Contributing
 
 ## Ground rules
-1. The pinned llama.cpp tag in `.github/workflows/android-ci.yml` matches the JNI bridge. Do not bump it without compiling and running the emulator test.
+1. The pinned llama.cpp tag (`b13559`) is identical in `.github/workflows/android-ci.yml`, `.github/workflows/branch-apk.yml`, `.github/workflows/release.yml` and `scripts/fetch_llama_cpp.sh`. Do not bump it without compiling and running the emulator test.
 2. Every change must keep the CPU APK building. The GPU APK is best effort.
-3. No network calls at runtime. LocalMind is offline by design (except voice input/TTS, which use device services).
+3. No network calls at runtime. LocalMind is offline by design (except voice input/TTS device services, the experimental local API server, and the experimental weather skill).
+4. Never commit a keystore, a signing password, or any other secret. Signing material lives only in GitHub Actions secrets (`KEYSTORE_*`).
 
 ## Local setup
 ```bash
@@ -12,13 +13,24 @@ bash scripts/fetch_web_assets.sh
 gradle :app:assembleDebug -PenableVulkan=false
 ```
 
+Requires JDK 17, Android SDK 35, NDK 27.2.12479018, CMake 3.22.1.
+
 ## Project Structure
-- `app/src/main/java/` - Kotlin UI and engine code
+- `app/src/main/java/com/localmind/app/engine/` - llama.cpp engine and model store
+- `app/src/main/java/com/localmind/app/ui/` - MainActivity (chat, voice input, read-aloud)
+- `app/src/main/java/com/localmind/app/api/` - experimental localhost API server
+- `app/src/main/java/com/localmind/app/skills/` - experimental skill system groundwork
 - `app/src/main/cpp/` - JNI bridge to llama.cpp
 - `app/src/main/assets/` - Offline web assets (chat renderer)
 - `app/src/androidTest/` - On-device tests
 - `scripts/` - Build scripts and APK verification
-- `.github/workflows/` - CI/CD workflows
+- `.github/workflows/` - CI/CD workflows (ci, branch APKs, releases, keystore)
+
+## Versioning and releasing
+
+- `versionName`/`versionCode` in `app/build.gradle.kts` are the single source of truth. CI and release workflows read them; never hardcode a version in a workflow again.
+- To release: bump `versionCode` + `versionName`, add a matching `## X.Y.Z` section to `CHANGELOG.md`, then `git tag vX.Y.Z && git push origin vX.Y.Z`. The Release workflow checks the tag against `versionName`, builds and verifies the APKs, writes `SHA256SUMS.txt`, and publishes the GitHub Release.
+- Stable signing (optional but recommended): run the **Generate Signing Keystore** workflow once, then set `KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEYSTORE_ALIAS`, `KEY_PASSWORD` in repo secrets. Without them, release APKs are debug-signed and the release notes say so.
 
 ## Running the engine test
 ```bash

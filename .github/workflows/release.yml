@@ -1,0 +1,361 @@
+name: Release
+
+# Publishes installable APKs to GitHub Releases.
+#
+# Maintainer flow:
+#   1. Bump versionCode + versionName in app/build.gradle.kts.
+#   2. Add a matching "## X.Y.Z" section to CHANGELOG.md.
+#   3. git tag vX.Y.Z && git push origin vX.Y.Z
+#
+# This workflow then builds the CPU release APK (required), the GPU/Vulkan
+# release APK (best effort), verifies both, writes SHA256SUMS.txt, and
+# creates (or updates) the GitHub Release for the tag with the changelog
+# section as notes. It can also be run manually from the Actions tab with a
+# tag name; the tag must exactly match versionName in app/build.gradle.kts.
+#
+# Signing: if the KEYSTORE_BASE64 / KEYSTORE_PASSWORD / KEYSTORE_ALIAS /
+# KEY_PASSWORD secrets are configured (see "Generate Signing Keystore"
+# workflow), the APKs are signed with that stable key. Without them the
+# release is built with the debug key and the release notes say so.
+
+on:
+  push:
+    tags: ["v*.*.*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to publish, e.g. v2.1.0 (must match versionName)"
+        required: true
+        default: "v2.1.0"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  # Must match android-ci.yml / branch-apk.yml / scripts/fetch_llama_cpp.sh.
+  LLAMA_TAG: b13559
+  NDK_VERSION: 27.2.12479018
+
+jobs:
+  check:
+    name: Check tag against versionName
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      tag: ${{ steps.ver.outputs.tag }}
+      version: ${{ steps.ver.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Resolve and validate the release tag
+        id: ver
+        run: |
+          set -eu
+          TAG="${{ github.ref_name }}"
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            TAG="${{ inputs.tag }}"
+          fi
+          case "$TAG" in
+            v*.*.*) ;;
+            *) echo "::error::Release tag must look like vX.Y.Z (got '$TAG')"; exit 1 ;;
+          esac
+          VERSION="${TAG#v}"
+          GRADLE_VERSION="$(grep -E 'versionName[[:space:]]*=' app/build.gradle.kts | head -1 | sed -E 's/.*"([^"]+)".*/\1/')"
+          [ -n "$GRADLE_VERSION" ] || { echo "::error::Could not read versionName from app/build.gradle.kts"; exit 1; }
+          if [ "$VERSION" != "$GRADLE_VERSION" ]; then
+            echo "::error::Tag $TAG (version $VERSION) does not match versionName $GRADLE_VERSION in app/build.gradle.kts. Bump versionCode/versionName, update CHANGELOG.md, then re-tag."
+            exit 1
+          fi
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          {
+            echo "### Release $TAG"
+            echo ""
+            echo "- versionName in app/build.gradle.kts: $GRADLE_VERSION (matches tag)"
+            echo "- llama.cpp pin: ${LLAMA_TAG}"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  cpu:
+    name: CPU release APK
+    needs: check
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.check.outputs.tag }}
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Install Android SDK components
+        run: |
+          set -eu
+          SDK="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          SDKM="$SDK/cmdline-tools/latest/bin/sdkmanager"
+          [ -x "$SDKM" ] || SDKM="$(find "$SDK/cmdline-tools" -path '*/bin/sdkmanager' | head -1)"
+          yes | "$SDKM" --licenses > /dev/null 2>&1 || true
+          "$SDKM" --install "platforms;android-35" "build-tools;35.0.0" \
+                            "ndk;${NDK_VERSION}" "cmake;3.22.1" > /tmp/sdkmanager.log 2>&1
+          echo "sdk.dir=$SDK" > local.properties
+          echo "ANDROID_NDK_HOME=$SDK/ndk/${NDK_VERSION}" >> "$GITHUB_ENV"
+
+      - name: Fetch pinned llama.cpp
+        run: bash scripts/fetch_llama_cpp.sh
+
+      - name: Bundle offline chat assets
+        run: bash scripts/fetch_web_assets.sh
+
+      - name: Prepare release signing (optional)
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEYSTORE_ALIAS: ${{ secrets.KEYSTORE_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          if [ -n "${KEYSTORE_BASE64:-}" ]; then
+            mkdir -p "$RUNNER_TEMP/keys"
+            printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/keys/release.keystore"
+            {
+              echo "KEYSTORE_FILE=$RUNNER_TEMP/keys/release.keystore"
+              echo "KEYSTORE_PASSWORD=$KEYSTORE_PASSWORD"
+              echo "KEYSTORE_ALIAS=${KEYSTORE_ALIAS:-localmind}"
+              echo "KEY_PASSWORD=${KEY_PASSWORD:-$KEYSTORE_PASSWORD}"
+            } >> "$GITHUB_ENV"
+            echo "Signing: stable release keystore from secrets"
+          else
+            echo "::warning::No KEYSTORE_BASE64 secret configured - release APK will be debug-signed. See README 'Releasing' to configure stable signing."
+            echo "Signing: debug key (no KEYSTORE_BASE64 secret)"
+          fi
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+
+      - name: Build CPU release APK (arm64-v8a + x86_64)
+        run: |
+          set -o pipefail
+          gradle :app:assembleRelease --no-daemon --stacktrace \
+            -PenableVulkan=false -Pabis=arm64-v8a,x86_64 2>&1 | tee /tmp/release-cpu.log
+
+      - name: Stage and verify the CPU APK
+        run: |
+          set -eu
+          mkdir -p dist
+          cp app/build/outputs/apk/release/app-release.apk \
+            "dist/LocalMind-${{ needs.check.outputs.tag }}-cpu.apk"
+          bash scripts/verify_apk.sh "dist/LocalMind-${{ needs.check.outputs.tag }}-cpu.apk" arm64-v8a x86_64
+          ls -la dist
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-cpu-apk
+          path: dist/*.apk
+          if-no-files-found: error
+          retention-days: 7
+
+  gpu:
+    name: GPU release APK (Vulkan, best effort)
+    needs: check
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.check.outputs.tag }}
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Install Android SDK components
+        run: |
+          set -eu
+          SDK="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          SDKM="$SDK/cmdline-tools/latest/bin/sdkmanager"
+          [ -x "$SDKM" ] || SDKM="$(find "$SDK/cmdline-tools" -path '*/bin/sdkmanager' | head -1)"
+          yes | "$SDKM" --licenses > /dev/null 2>&1 || true
+          "$SDKM" --install "platforms;android-35" "build-tools;35.0.0" \
+                            "ndk;${NDK_VERSION}" "cmake;3.22.1" > /tmp/sdkmanager.log 2>&1
+          echo "sdk.dir=$SDK" > local.properties
+          echo "ANDROID_NDK_HOME=$SDK/ndk/${NDK_VERSION}" >> "$GITHUB_ENV"
+
+      - name: Fetch pinned llama.cpp
+        run: bash scripts/fetch_llama_cpp.sh
+
+      - name: Bundle offline chat assets
+        run: bash scripts/fetch_web_assets.sh
+
+      - name: Prepare the Vulkan toolchain
+        id: vk
+        run: |
+          set -eu
+          SDK="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          GLSLC="$SDK/ndk/${NDK_VERSION}/shader-tools/linux-x86_64/glslc"
+          test -x "$GLSLC"
+          git clone --depth 1 --branch v1.3.275 \
+            https://github.com/KhronosGroup/Vulkan-Headers /tmp/vulkan-headers
+          echo "glslc=$GLSLC" >> "$GITHUB_OUTPUT"
+          echo "include=/tmp/vulkan-headers/include" >> "$GITHUB_OUTPUT"
+
+      - name: Prepare release signing (optional)
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEYSTORE_ALIAS: ${{ secrets.KEYSTORE_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          if [ -n "${KEYSTORE_BASE64:-}" ]; then
+            mkdir -p "$RUNNER_TEMP/keys"
+            printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/keys/release.keystore"
+            {
+              echo "KEYSTORE_FILE=$RUNNER_TEMP/keys/release.keystore"
+              echo "KEYSTORE_PASSWORD=$KEYSTORE_PASSWORD"
+              echo "KEYSTORE_ALIAS=${KEYSTORE_ALIAS:-localmind}"
+              echo "KEY_PASSWORD=${KEY_PASSWORD:-$KEYSTORE_PASSWORD}"
+            } >> "$GITHUB_ENV"
+          fi
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+
+      - name: Build GPU release APK (arm64-v8a)
+        id: gpubuild
+        continue-on-error: true
+        run: |
+          set -o pipefail
+          gradle :app:assembleRelease --no-daemon --stacktrace \
+            -PenableVulkan=true -Pabis=arm64-v8a \
+            "-PvulkanGlslc=${{ steps.vk.outputs.glslc }}" \
+            "-PvulkanIncludeDir=${{ steps.vk.outputs.include }}" 2>&1 | tee /tmp/release-gpu.log
+
+      - name: Stage and verify the GPU APK
+        if: steps.gpubuild.outcome == 'success'
+        run: |
+          set -eu
+          mkdir -p dist
+          cp app/build/outputs/apk/release/app-release.apk \
+            "dist/LocalMind-${{ needs.check.outputs.tag }}-gpu.apk"
+          bash scripts/verify_apk.sh "dist/LocalMind-${{ needs.check.outputs.tag }}-gpu.apk" arm64-v8a
+          ls -la dist
+
+      - uses: actions/upload-artifact@v4
+        if: steps.gpubuild.outcome == 'success'
+        with:
+          name: release-gpu-apk
+          path: dist/*.apk
+          if-no-files-found: warn
+          retention-days: 7
+
+  publish:
+    name: Publish GitHub Release
+    needs: [check, cpu, gpu]
+    # The GPU job is best effort (continue-on-error); publishing only
+    # strictly requires the check and CPU jobs to have succeeded.
+    if: ${{ !cancelled() && needs.check.result == 'success' && needs.cpu.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ needs.check.outputs.tag }}
+      VERSION: ${{ needs.check.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.check.outputs.tag }}
+
+      - name: Collect release assets
+        run: |
+          set -eu
+          mkdir -p dist
+          echo "Collected artifacts:"
+          find . -path ./dist -prune -o -name 'LocalMind-*.apk' -print
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: release-*-apk
+          path: dist
+          merge-multiple: true
+
+      - name: Build release notes and checksums
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+        run: |
+          set -eu
+          ls -la dist
+          test -n "$(find dist -maxdepth 1 -name 'LocalMind-*-cpu.apk' | head -1)" \
+            || { echo "::error::CPU release APK is missing from artifacts"; exit 1; }
+          (cd dist && sha256sum LocalMind-*.apk > SHA256SUMS.txt)
+          cat dist/SHA256SUMS.txt
+
+          # Notes = the matching CHANGELOG section, with a safe fallback.
+          awk -v ver="$VERSION" '
+            BEGIN { p = 0 }
+            index($0, "## " ver) == 1 { p = 1; next }
+            /^## / && p { exit }
+            p { print }
+          ' CHANGELOG.md > /tmp/notes-body.md
+          if [ ! -s /tmp/notes-body.md ]; then
+            echo "Release $TAG of LocalMind." > /tmp/notes-body.md
+          fi
+          {
+            cat /tmp/notes-body.md
+            echo ""
+            echo "## Install"
+            echo ""
+            echo "- Recommended: \`LocalMind-$TAG-cpu.apk\` (arm64 + x86_64, works on every supported device)."
+            echo "- GPU phones: \`LocalMind-$TAG-gpu.apk\` (arm64 only, requires a working Vulkan driver; best effort)."
+            echo "- Verify a download with \`sha256sum -c SHA256SUMS.txt\`."
+            echo "- Then choose any llama.cpp-compatible \`.gguf\` model in the app (Qwen2.5 1.5B / Gemma 2 2B / Llama 3.2 1B in Q4_K_M are good starting points)."
+            echo ""
+            if [ -n "${KEYSTORE_BASE64:-}" ]; then
+              echo "Signed with the project's stable release key, so future releases update in place."
+            else
+              echo "Note: this APK is signed with the debug key (no release keystore secret is configured yet). It installs and runs normally; a future properly signed build will need a one-time uninstall/reinstall."
+            fi
+            echo ""
+            echo "## Checksums"
+            echo ""
+            echo '```text'
+            cat dist/SHA256SUMS.txt
+            echo '```'
+          } > release-notes.md
+          cat release-notes.md
+
+      - name: Create or update the GitHub Release
+        run: |
+          set -eu
+          FLAGS=()
+          case "$TAG" in *-*) FLAGS+=(--prerelease) ;; esac
+          if gh release view "$TAG" > /dev/null 2>&1; then
+            echo "Release $TAG already exists - uploading assets and updating notes."
+            gh release upload "$TAG" dist/* --clobber
+            gh release edit "$TAG" --title "LocalMind $TAG" --notes-file release-notes.md ${FLAGS[@]+"${FLAGS[@]}"}
+          else
+            gh release create "$TAG" dist/* \
+              --title "LocalMind $TAG" \
+              --notes-file release-notes.md \
+              --target "$GITHUB_SHA" \
+              ${FLAGS[@]+"${FLAGS[@]}"}
+          fi
+          URL="$(gh release view "$TAG" --json url --jq .url)"
+          {
+            echo "### Published: LocalMind $TAG"
+            echo ""
+            echo "$URL"
+            echo ""
+            echo '```text'
+            cat dist/SHA256SUMS.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "Published $URL"

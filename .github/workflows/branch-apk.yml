@@ -12,7 +12,9 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  LLAMA_TAG: v1.1.1
+  # Must match LLAMA_TAG in android-ci.yml / release.yml and the default in
+  # scripts/fetch_llama_cpp.sh — the JNI bridge is written against this tag.
+  LLAMA_TAG: b13559
   NDK_VERSION: 27.2.12479018
 
 jobs:

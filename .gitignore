@@ -18,7 +18,17 @@ app/src/main/assets/katex/
 app/src/main/assets/marked.min.js
 app/src/main/assets/purify.min.js
 
+# Release signing (never commit)
+keystore.properties
+*.jks
+*.keystore
+
+# Release staging
+dist/
+release-notes.md
+
 # IDE
 .idea/
 *.iml
 .DS_Store
+.claude/
