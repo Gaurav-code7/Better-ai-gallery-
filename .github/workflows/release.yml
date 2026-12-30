@@ -109,6 +109,12 @@ jobs:
       - name: Fetch pinned llama.cpp
         run: bash scripts/fetch_llama_cpp.sh
 
+      - name: Fetch native TTS engine (best effort)
+        # Bundles Gaurav-code7/Tts_gen + ONNX Runtime so libttsjni.so is
+        # compiled in. If the fetch fails, the build continues and
+        # read-aloud uses the Android TextToSpeech fallback at runtime.
+        run: bash scripts/fetch_tts_engine.sh || echo "::warning::TTS engine fetch failed - building with Android TTS fallback only"
+
       - name: Bundle offline chat assets
         run: bash scripts/fetch_web_assets.sh
 
@@ -190,6 +196,9 @@ jobs:
 
       - name: Fetch pinned llama.cpp
         run: bash scripts/fetch_llama_cpp.sh
+
+      - name: Fetch native TTS engine (best effort)
+        run: bash scripts/fetch_tts_engine.sh || echo "::warning::TTS engine fetch failed - building with Android TTS fallback only"
 
       - name: Bundle offline chat assets
         run: bash scripts/fetch_web_assets.sh

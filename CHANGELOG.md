@@ -4,13 +4,13 @@ All notable changes to LocalMind are recorded here. Dates are release dates.
 
 ## 2.1.0 — 2026-12-30
 
-Voice input and read-aloud, finished and wired into the UI, plus the skills and local-API groundwork made compilable, and a proper release pipeline publishing APKs to GitHub Releases.
+Voice input and read-aloud finished and wired into the UI, the skills system integrated into the chat (sheet + slash commands) with connectivity gating, the local API server repaired and hardened, and a proper release pipeline publishing APKs to GitHub Releases. Includes the merged TTS-engine and skills/API integration work (PRs #4 and #5).
 
 ### Added
-- **Voice input**: microphone button on the composer using Android `SpeechRecognizer` (with runtime `RECORD_AUDIO` permission handling). Recognised and partial text lands in the composer for review before sending.
-- **Read-aloud (TTS)**: listen button reads the latest assistant reply using Android `TextToSpeech`, with markdown symbols stripped; tap again to stop, and speaking stops automatically when a new message is sent.
-- **Local API server (experimental)**: localhost HTTP API on port 8080 (`GET /api/v1/health`, `POST /api/v1/chat`) serving the loaded model via NanoHTTPD, with generation serialised against the chat UI's engine use.
-- **Skills system (groundwork)**: calculator, device info, web search, weather (wttr.in) and help skills, a `SkillManager` registry, and a keyword-based `SkillMediator` (AUTO / MANUAL / PROMPT). Compiles as a library; not yet invoked from the chat UI.
+- **Voice input**: microphone button on the composer using Android `SpeechRecognizer` (with runtime `RECORD_AUDIO` permission handling). Partial results preview in the composer and the final result replaces them for review before sending.
+- **Read-aloud (TTS)**: listen button reads the latest assistant reply through `TtsEngine` — the native `Tts_gen` ONNX engine with AudioTrack streaming when a model manifest is loaded, falling back cleanly to Android `TextToSpeech`. Long-press opens the Material 3 TTS settings popup (auto-read replies, speech speed, load a `Tts_gen` `manifest.json`).
+- **Skills in the UI**: skills bottom sheet (toolbar icon) and slash commands (`/calc`, `/info`, `/help`, `/weather`, `/search`) backed by `SkillManager`/`SkillMediator`. Offline skills always run on-device; online skills are gated by `NetworkMonitor`, shown greyed out with a NET REQUIRED badge while offline.
+- **Local API server (opt-in)**: HTTP API on `127.0.0.1:8080` (`GET /api/v1/health`, `POST /api/v1/chat`) serving the loaded model via NanoHTTPD. Off by default; binds to loopback only.
 - **Release workflow**: pushing a `vX.Y.Z` tag now builds signed release APKs (CPU required, GPU best effort), verifies them with `scripts/verify_apk.sh`, generates `SHA256SUMS.txt`, and publishes a GitHub Release with these notes. Optional stable signing via `KEYSTORE_*` secrets; the keystore generator workflow no longer ships a hardcoded password.
 - GitHub release-notes configuration (`.github/release.yml`) and release badges in the README.
 
@@ -22,9 +22,9 @@ Voice input and read-aloud, finished and wired into the UI, plus the skills and 
 
 ### Fixed
 - Skills package did not compile: duplicate `Skill`/`SkillManager` declarations in two files, nonexistent imports (`FlowChannel`, unimported `CoroutineScope`), and `executeSkill` returning a `Job` where a `Flow` was declared.
-- Local API server did not compile: it referenced a nonexistent `MainActivity.engineInstance`, used a wrong NanoHTTPD response API, and read the request body from a non-existent session property. It now receives the shared `LlamaEngine` directly and counts tokens correctly.
+- Local API server did not compile and bound insecurely: it referenced a nonexistent `MainActivity.engineInstance`, used a wrong NanoHTTPD response API, and read the request body from a non-existent session property. It now receives the shared `LlamaEngine` via a provider, binds strictly to `127.0.0.1`, is off unless started, and counts tokens correctly.
 - `SkillMediator` number extraction called a non-existent `String.regex(...)` extension.
-- `WeatherSkill` built a mock response and never emitted it; it now performs a real wttr.in request off the main thread.
+- `WeatherSkill` built a mock response and never emitted it; it now performs a real wttr.in request off the main thread (online-gated like other network skills).
 - Documentation drift: README claimed llama.cpp `b6000` and an emulator CI test that does not run; both now describe the actual pipeline (pin `b13559`, contents verification).
 
 ## 2.0.0

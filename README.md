@@ -24,19 +24,18 @@ Inspired by [Google AI Edge Gallery](https://github.com/google-ai-edge/gallery):
 | Diagnostics | Tap the model card: device, RAM, backends, model, exact error, one-tap copy |
 | Statistics | Tokens generated and tokens per second |
 | Voice input | Microphone button on the composer: speech-to-text via Android `SpeechRecognizer`, text lands in the composer ready to send |
-| Read-aloud | Listen button speaks the last assistant reply via Android `TextToSpeech`; tap again to stop |
+| Read-aloud | Listen button speaks the last assistant reply. Uses the native `Tts_gen` ONNX engine (AudioTrack streaming) when a model manifest is loaded, otherwise falls back to Android `TextToSpeech`. Long-press for TTS settings (auto-read, speed, load manifest) |
+| Skills | Skills sheet (toolbar icon) and slash commands (`/calc 12 * 4`, `/info`, `/help`, `/weather Delhi`, `/search llama.cpp`). Offline skills (`calc`, `info`, `help`) always run on-device; online skills (`search`, `weather`) are gated by a live network monitor and greyed out offline |
 | Compatibility | Android 8.0+ (API 26), `arm64-v8a` and `x86_64` |
 
-### Experimental groundwork
+### Local API server (opt-in library)
 
-These parts are built and compile, but are not wired into the chat flow yet:
+`LocalMindApiServer` (`app/src/main/java/com/localmind/app/api/`) exposes the loaded model over HTTP for other apps on the device. It is **off by default** (no UI toggle yet) and, when started, binds strictly to `127.0.0.1:8080`:
 
-- **Skills** (`app/src/main/java/com/localmind/app/skills/`): a small skill system — calculator, device info, web search, weather (wttr.in), help — plus a keyword-based mediator (`SkillMediator`) with AUTO / MANUAL / PROMPT modes.
-- **Local API server** (`app/src/main/java/com/localmind/app/api/`): when a model is loaded, LocalMind serves a tiny HTTP API on port 8080 for other apps on the device:
-  - `GET /api/v1/health` → `{"status":"ok","modelLoaded":true,"engine":"llama.cpp"}`
-  - `POST /api/v1/chat` with `{"prompt":"…","max_tokens":1024}` → `{"response":"…","tokens":123}`
+- `GET /api/v1/health` → `{"status":"ok","modelLoaded":true,"engine":"llama.cpp"}`
+- `POST /api/v1/chat` with `{"prompt":"…","max_tokens":1024}` → `{"response":"…","tokens":123}`
 
-  Treat the API as development groundwork, not a finished network surface: it is unauthenticated and binds on all interfaces via NanoHTTPD.
+Core inference and offline skills run 100% on-device with zero telemetry; the `INTERNET` permission is used only by the opt-in API server and user-invoked online skills.
 
 ## Accelerator modes
 
@@ -67,8 +66,9 @@ CI builds are also available per commit: open the latest green [Android CI](http
 1. Tap **Choose GGUF** and pick a `.gguf` from internal storage.
 2. Pick an accelerator.
 3. Type a message — or tap the **microphone** button, speak, then tap it again to stop and review the text.
-4. After a reply arrives, tap the **listen** button to hear it read aloud; tap again to stop.
-5. The stop button interrupts generation; the model stays loaded.
+4. After a reply arrives, tap the **listen** button to hear it read aloud; tap again to stop. Long-press it for TTS settings (auto-read replies, speech speed, load a `Tts_gen` `manifest.json` model).
+5. Tap the **skills** icon in the toolbar (or type a slash command like `/calc 12 * 4`) to run a built-in skill. Online skills need internet and are disabled while offline.
+6. The stop button interrupts generation and read-aloud; the model stays loaded.
 
 Start small: Qwen2.5 1.5B, Gemma 2 2B or Llama 3.2 1B in `Q4_K_M`. The file should fit in free RAM with about 1 GB to spare.
 
@@ -76,9 +76,12 @@ Start small: Qwen2.5 1.5B, Gemma 2 2B or Llama 3.2 1B in `Q4_K_M`. The file shou
 
 ```bash
 bash scripts/fetch_llama_cpp.sh
+bash scripts/fetch_tts_engine.sh   # optional: bundles Gaurav-code7/Tts_gen + ONNX Runtime Android
 bash scripts/fetch_web_assets.sh
 gradle :app:assembleDebug -PenableVulkan=false
 ```
+
+Without `fetch_tts_engine.sh` the APK builds without the native TTS library and read-aloud uses the Android `TextToSpeech` fallback.
 
 Requires JDK 17, Android SDK 35, NDK 27.2.12479018, CMake 3.22.1. GPU build: add `-PenableVulkan=true -Pabis=arm64-v8a` plus `-PvulkanGlslc=… -PvulkanIncludeDir=…` (see `.github/workflows/android-ci.yml`).
 
@@ -99,15 +102,16 @@ Stable signing is configured once via the **Generate Signing Keystore** workflow
 ## Layout
 
 ```
-app/src/main/cpp/        JNI bridge to llama.cpp
+app/src/main/cpp/        JNI bridges: llama-jni.cpp, tts-jni.cpp (optional Tts_gen engine)
 app/src/main/java/com/localmind/app/
-  engine/                LlamaEngine, ModelStore
-  ui/                    MainActivity (chat, voice input, read-aloud)
-  api/                   LocalMindApiServer (experimental, port 8080)
-  skills/                Skill system groundwork (experimental)
+  engine/                LlamaEngine, ModelStore, TtsEngine (native + Android fallback)
+  ui/                    MainActivity (chat, voice input, read-aloud, skills)
+  ui/SkillsSheet.kt      Skills bottom sheet with connectivity gating
+  api/                   LocalMindApiServer (opt-in, 127.0.0.1:8080)
+  skills/                Calculator, info, search, weather, help + mediator + network monitor
 app/src/main/assets/     Offline KaTeX chat renderer (chat.html)
 app/src/androidTest/     On-device engine test
-scripts/                 Dependency fetchers and APK verification
+scripts/                 Dependency fetchers (llama.cpp, TTS engine, web assets) and APK verification
 .github/workflows/       CI, branch APKs, keystore generation, releases
 ```
 

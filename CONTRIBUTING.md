@@ -3,7 +3,7 @@
 ## Ground rules
 1. The pinned llama.cpp tag (`b13559`) is identical in `.github/workflows/android-ci.yml`, `.github/workflows/branch-apk.yml`, `.github/workflows/release.yml` and `scripts/fetch_llama_cpp.sh`. Do not bump it without compiling and running the emulator test.
 2. Every change must keep the CPU APK building. The GPU APK is best effort.
-3. No network calls at runtime. LocalMind is offline by design (except voice input/TTS device services, the experimental local API server, and the experimental weather skill).
+3. No network calls at runtime. LocalMind is offline by design (except device voice/TTS services, the opt-in loopback API server, and user-invoked online skills, which are gated by `NetworkMonitor`).
 4. Never commit a keystore, a signing password, or any other secret. Signing material lives only in GitHub Actions secrets (`KEYSTORE_*`).
 
 ## Local setup
