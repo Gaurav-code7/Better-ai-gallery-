@@ -51,6 +51,9 @@ jobs:
       - name: Fetch pinned llama.cpp
         run: bash scripts/fetch_llama_cpp.sh
 
+      - name: Fetch native TTS engine (optional)
+        run: bash scripts/fetch_tts_engine.sh || echo "::warning::TTS engine fetch failed - building with Android TTS fallback only"
+
       - name: Bundle offline chat assets
         run: bash scripts/fetch_web_assets.sh
 

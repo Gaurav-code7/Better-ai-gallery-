@@ -32,7 +32,7 @@ Voice input and read-aloud finished and wired into the UI, the skills system int
 Complete rebuild. The previous `GGUF Lite` builds failed to load models on device and the chat input was hidden by the keyboard.
 
 ### Added
-- On-emulator CI test that loads a real GGUF model and generates tokens before any artifact is published.
+- On-emulator CI test that loads a real GGUF model and generates tokens before any artifact is published *(later replaced by `scripts/verify_apk.sh` contents verification; the test remains available to run manually via `connectedDebugAndroidTest`)*.
 - Model card UI with accelerator selector, live token statistics and a diagnostics sheet.
 - Edge-to-edge inset handling so the composer sits directly above the keyboard at every API level.
 - Free-space and copy-length verification during model import.

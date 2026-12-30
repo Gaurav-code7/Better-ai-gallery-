@@ -51,4 +51,17 @@
     <string name="network_offline">Offline</string>
     <string name="voice_unavailable">Voice recognition is not available on this device</string>
     <string name="voice_listening">Listening… tap the microphone again to stop</string>
+    <string name="settings_title">Settings</string>
+    <string name="settings_save">Save</string>
+    <string name="settings_enable_anyway">Enable anyway</string>
+    <string name="settings_continuous_voice">Live voice conversation mode</string>
+    <string name="settings_continuous_voice_desc">Hands-free loop: mic auto-sends, TTS speaks live, then mic restarts. Off by default for older phones.</string>
+    <string name="settings_temperature">Temperature</string>
+    <string name="settings_top_p">Top-P</string>
+    <string name="settings_top_k">Top-K</string>
+    <string name="settings_repeat_penalty">Repetition penalty</string>
+    <string name="settings_max_tokens">Max tokens</string>
+    <string name="settings_context_size">Context size (reloads model)</string>
+    <string name="settings_system_prompt">System prompt (optional)</string>
+    <string name="settings_saved">Settings saved</string>
 </resources>

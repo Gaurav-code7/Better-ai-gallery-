@@ -527,6 +527,32 @@ static void jni_stop(JNIEnv *, jobject, jlong h) {
     if (s) s->stop.store(true);
 }
 
+static void jni_set_sampling(JNIEnv *, jobject, jlong h,
+                             jfloat temp, jfloat top_p, jint top_k, jfloat repeat_penalty) {
+    auto *s = reinterpret_cast<Session *>(h);
+    if (!s) return;
+    const int k = top_k > 0 ? (int) top_k : 40;
+    const float p = (top_p > 0.0f && top_p <= 1.0f) ? (float) top_p : 0.95f;
+    const float t = temp >= 0.0f ? (float) temp : 0.7f;
+    const float rp = repeat_penalty >= 1.0f ? (float) repeat_penalty : 1.0f;
+
+    llama_sampler *smpl = llama_sampler_chain_init(llama_sampler_chain_default_params());
+    if (!smpl) return;
+    if (rp > 1.0f) {
+        llama_sampler_chain_add(smpl, llama_sampler_init_penalties(64, rp, 0.0f, 0.0f));
+    }
+    llama_sampler_chain_add(smpl, llama_sampler_init_top_k(k));
+    llama_sampler_chain_add(smpl, llama_sampler_init_top_p(p, 1));
+    if (t <= 0.0f) {
+        llama_sampler_chain_add(smpl, llama_sampler_init_greedy());
+    } else {
+        llama_sampler_chain_add(smpl, llama_sampler_init_temp(t));
+        llama_sampler_chain_add(smpl, llama_sampler_init_dist(LLAMA_DEFAULT_SEED));
+    }
+    if (s->smpl) llama_sampler_free(s->smpl);
+    s->smpl = smpl;
+}
+
 static const JNINativeMethod kMethods[] = {
     {"nativeInit",          "()V",                         (void *) jni_init},
     {"nativeLastError",     "()Ljava/lang/String;",        (void *) jni_last_error},
@@ -541,6 +567,7 @@ static const JNINativeMethod kMethods[] = {
     {"nativeStart",         "(JLjava/lang/String;I)I",     (void *) jni_start},
     {"nativeNext",          "(J)Ljava/lang/String;",       (void *) jni_next},
     {"nativeStop",          "(J)V",                        (void *) jni_stop},
+    {"nativeSetSampling",   "(JFFIF)V",                    (void *) jni_set_sampling},
 };
 
 extern "C" JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM *vm, void *) {

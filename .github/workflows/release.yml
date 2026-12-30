@@ -61,13 +61,14 @@ jobs:
           fi
           case "$TAG" in
             v*.*.*) ;;
-            *) echo "::error::Release tag must look like vX.Y.Z (got '$TAG')"; exit 1 ;;
+            *) echo "::error::Release tag must look like vX.Y.Z or vX.Y.Z-beta.N (got '$TAG')"; exit 1 ;;
           esac
           VERSION="${TAG#v}"
+          BASE_VERSION="${VERSION%%-*}"
           GRADLE_VERSION="$(grep -E 'versionName[[:space:]]*=' app/build.gradle.kts | head -1 | sed -E 's/.*"([^"]+)".*/\1/')"
           [ -n "$GRADLE_VERSION" ] || { echo "::error::Could not read versionName from app/build.gradle.kts"; exit 1; }
-          if [ "$VERSION" != "$GRADLE_VERSION" ]; then
-            echo "::error::Tag $TAG (version $VERSION) does not match versionName $GRADLE_VERSION in app/build.gradle.kts. Bump versionCode/versionName, update CHANGELOG.md, then re-tag."
+          if [ "$VERSION" != "$GRADLE_VERSION" ] && [ "$BASE_VERSION" != "$GRADLE_VERSION" ]; then
+            echo "::error::Tag $TAG (base version $BASE_VERSION) does not match versionName $GRADLE_VERSION in app/build.gradle.kts. Use a prerelease suffix like v${GRADLE_VERSION}-beta.1 or bump versionCode/versionName for a new stable release."
             exit 1
           fi
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
