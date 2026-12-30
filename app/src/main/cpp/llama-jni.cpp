@@ -538,8 +538,10 @@ static void jni_set_sampling(JNIEnv *, jobject, jlong h,
 
     llama_sampler *smpl = llama_sampler_chain_init(llama_sampler_chain_default_params());
     if (!smpl) return;
-    if (rp > 1.0f) {
-        llama_sampler_chain_add(smpl, llama_sampler_init_penalties(64, rp, 0.0f, 0.0f));
+    if (rp > 1.0f && s->vocab) {
+        // b13559 signature: (n_vocab, penalty_last_n, repeat, freq, present).
+        const int32_t n_vocab = llama_vocab_n_tokens(s->vocab);
+        llama_sampler_chain_add(smpl, llama_sampler_init_penalties(n_vocab, 64, rp, 0.0f, 0.0f));
     }
     llama_sampler_chain_add(smpl, llama_sampler_init_top_k(k));
     llama_sampler_chain_add(smpl, llama_sampler_init_top_p(p, 1));
