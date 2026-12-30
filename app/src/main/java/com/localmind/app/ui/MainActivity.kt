@@ -1377,7 +1377,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun startListening() {
-        if (!SpeechRecognizer.isSpeechRecognizerAvailable(this)) {
+        if (!SpeechRecognizer.isRecognitionAvailable(this)) {
             toast(getString(R.string.voice_unavailable))
             return
         }

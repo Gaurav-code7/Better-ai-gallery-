@@ -30,6 +30,7 @@ Voice input and read-aloud finished and wired into the UI, the skills system int
 - Local API server did not compile and bound insecurely: it referenced a nonexistent `MainActivity.engineInstance`, used a wrong NanoHTTPD response API, and read the request body from a non-existent session property. It now receives the shared `LlamaEngine` via a provider, binds strictly to `127.0.0.1`, is off unless started, and counts tokens correctly.
 - `SkillMediator` number extraction called a non-existent `String.regex(...)` extension.
 - `WeatherSkill` built a mock response and never emitted it; it now performs a real wttr.in request off the main thread (online-gated like other network skills).
+- TTS engine fetch pointed at ONNX Runtime **1.20.1, which does not exist on Maven Central (404)** and failed every CI/release build that fetched it; pinned to the published **1.20.0** instead. Voice-input availability now uses the correct `SpeechRecognizer.isRecognitionAvailable`, and the manifest declares the `RecognitionService` query required on API 30+.
 - Documentation drift: README claimed llama.cpp `b6000` and an emulator CI test that does not run; both now describe the actual pipeline (pin `b13559`, contents verification).
 
 ## 2.0.0

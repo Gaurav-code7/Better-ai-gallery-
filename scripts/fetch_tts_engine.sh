@@ -5,7 +5,9 @@ set -euo pipefail
 
 TTS_REPO="${TTS_REPO:-https://github.com/Gaurav-code7/Tts_gen.git}"
 TTS_REF="${TTS_REF:-main}"
-ORT_VERSION="${ORT_VERSION:-1.20.1}"
+# NOTE: 1.20.1 does not exist on Maven Central (404); 1.20.0 is the closest
+# published release and ships the headers/ + jni/<abi> layout expected below.
+ORT_VERSION="${ORT_VERSION:-1.20.0}"
 
 TTS_TARGET="app/src/main/cpp/tts_engine"
 ORT_TARGET="app/src/main/cpp/onnxruntime-android"
