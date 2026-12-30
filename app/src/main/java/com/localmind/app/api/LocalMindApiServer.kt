@@ -1,147 +1,123 @@
 package com.localmind.app.api
 
-import android.content.Context
 import android.util.Log
-import kotlinx.coroutines.*
-import kotlinx.coroutines.flow.channels.awaitClose
-import kotlinx.coroutines.launch
+import com.localmind.app.engine.LlamaEngine
+import com.localmind.app.engine.Turn
+import fi.iki.elonen.NanoHTTPD
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
-import org.nanohttpd.NanoHTTPD
-import org.nanohttpd.http.Request
-import org.nanohttpd.http.Response
-import org.nanohttpd.http.ResponseInfo
 import java.io.IOException
-import java.net.URI
-import java.net.URISyntaxException
 
 /**
- * LocalMind API server - runs on localhost and exposes local model via HTTP
- * Runs on port 8080 by default, can be configured
+ * Optional localhost-only HTTP API server exposing the loaded GGUF model.
+ *
+ * Security defaults:
+ * - Off unless explicitly started by the user.
+ * - Binds strictly to `127.0.0.1` so it is unreachable from the LAN.
  */
-class LocalMindApiServer(private val context: Context) {
+class LocalMindApiServer(
+    private val engineProvider: () -> LlamaEngine?,
+) {
+    companion object {
+        private const val TAG = "LocalMindAPI"
+        const val DEFAULT_HOST = "127.0.0.1"
+        const val DEFAULT_PORT = 8080
+        private const val MAX_TOKENS_LIMIT = 4096
+    }
 
-    private var server: NanoHTTPD? = null
-    private var isRunning = false
-    private val scope = CoroutineScope(Dispatchers.IO)
+    private var server: LocalMindHttpd? = null
 
-    /**
-     * Starts the local API server on the given port
-     * @param port Port to listen on (default 8080)
-     * @return true if started successfully
-     */
-    fun start(port: Int = 8080): Boolean {
+    val isRunning: Boolean
+        get() = server?.isAlive == true
+
+    fun start(port: Int = DEFAULT_PORT): Boolean {
         if (isRunning) return true
-
-        try {
-            server = LocalMindHttpd(port, this@LocalMindApiServer)
-            server.start()
-            isRunning = true
-            Log.i("LocalMindAPI", "Local API server started on port $port")
-            return true
+        return try {
+            val httpd = LocalMindHttpd(DEFAULT_HOST, port, engineProvider)
+            httpd.start(NanoHTTPD.SOCKET_READ_TIMEOUT, false)
+            server = httpd
+            Log.i(TAG, "Local API started on http://$DEFAULT_HOST:$port")
+            true
         } catch (e: IOException) {
-            Log.e("LocalMindAPI", "Failed to start API server: ${e.message}", e)
-            return false
+            Log.e(TAG, "Failed to start API server: ${e.message}", e)
+            server = null
+            false
         }
     }
 
     fun stop() {
-        if (!isRunning) return
-        try {
-            server?.stop()
-        } catch (e: Exception) {
-            Log.e("LocalMindAPI", "Error stopping API server: ${e.message}", e)
-        }
+        server?.stop()
         server = null
-        isRunning = false
     }
 
-    fun running(): Boolean = isRunning
-}
+    private class LocalMindHttpd(
+        host: String,
+        port: Int,
+        private val engineProvider: () -> LlamaEngine?,
+    ) : NanoHTTPD(host, port) {
 
-/**
- * NanoHTTPD request handler for LocalMind API
- */
-private class LocalMindHttpd(port: Int, private val apiServer: LocalMindApiServer) : NanoHTTPD(port) {
-
-    override fun serve(session: org.nanohttpd.IHTTPSession): Response {
-        try {
-            val uri = URI(session.uri)
-            val path = uri.path
-            val method = session.method.toString()
-
-            Log.d("LocalMindAPI", "$method $path")
-
-            return when {
-                path == "/api/v1/chat" && method == "POST" -> handleChat(session)
-                else -> Response.newFixedLength(404, "Not Found".toByteArray())
+        override fun serve(session: IHTTPSession): Response {
+            return try {
+                when {
+                    session.uri == "/api/v1/health" && session.method == Method.GET ->
+                        jsonResponse(Response.Status.OK, JSONObject().put("status", "ok"))
+                    session.uri == "/api/v1/chat" && session.method == Method.POST ->
+                        handleChat(session)
+                    else ->
+                        jsonResponse(Response.Status.NOT_FOUND, JSONObject().put("error", "Not Found"))
+                }
+            } catch (e: Exception) {
+                Log.e(TAG, "Request error: ${e.message}", e)
+                jsonResponse(
+                    Response.Status.INTERNAL_ERROR,
+                    JSONObject().put("error", e.message ?: "Internal server error"),
+                )
             }
-        } catch (e: Exception) {
-            Log.e("LocalMindAPI", "Error handling request: ${e.message}", e)
-            return Response.newFixedLength(500, "Internal Server Error".toByteArray())
         }
-    }
 
-    private fun handleChat(session: org.nanohttpd.IHTTPSession): Response {
-        try {
-            // Read request body
-            val bodyBuffer = java.io.ByteArrayOutputStream()
-            session.body?.copyTo(bodyBuffer)
-            val body = bodyBuffer.toString("UTF-8")
-
-            val json = JSONObject(body)
-            val prompt = json.optString("prompt", "")
-            val maxTokens = json.optInt("max_tokens", 1024)
-
-            if (prompt.isBlank()) {
-                return Response.newFixedLength(400, "Missing prompt".toByteArray())
+        private fun handleChat(session: IHTTPSession): Response {
+            val files = HashMap<String, String>()
+            session.parseBody(files)
+            val rawBody = files["postData"].orEmpty()
+            if (rawBody.isBlank()) {
+                return jsonResponse(Response.Status.BAD_REQUEST, JSONObject().put("error", "Empty body"))
             }
 
-            // Run generation synchronously - nanohttpd session is blocking
-            return runBlocking {
-                generateChatResponse(prompt, maxTokens)
+            val json = JSONObject(rawBody)
+            val prompt = json.optString("prompt", "").trim()
+            val maxTokens = json.optInt("max_tokens", 1024).coerceIn(1, MAX_TOKENS_LIMIT)
+            if (prompt.isEmpty()) {
+                return jsonResponse(Response.Status.BAD_REQUEST, JSONObject().put("error", "Missing prompt"))
             }
-        } catch (e: Exception) {
-            Log.e("LocalMindAPI", "Error processing chat request: ${e.message}", e)
-            return Response.newFixedLength(500, "Error: ${e.message}".toByteArray())
-        }
-    }
 
-    private fun generateChatResponse(prompt: String, maxTokens: Int): Response {
-        try {
-            // Get model path
-            val modelStore = com.localmind.app.engine.ModelStore(apiServer.context)
-            val modelPath = modelStore.lastModel()?.absolutePath ?: return Response.newFixedLength(404, "No model loaded".toByteArray())
-
-            // Get engine instance from MainActivity (singleton pattern)
-            val engine = com.localmind.app.ui.MainActivity.engineInstance
+            val engine = engineProvider()
             if (engine == null || !engine.isLoaded) {
-                return Response.newFixedLength(400, "Model not loaded".toByteArray())
+                return jsonResponse(Response.Status.SERVICE_UNAVAILABLE, JSONObject().put("error", "Model not loaded"))
             }
 
-            // Format prompt
-            val promptText = engine.formatPrompt(
-                listOf(com.localmind.app.engine.Turn("user", prompt))
-            )
-
-            if (promptText.isBlank()) {
-                return Response.newFixedLength(400, "Failed to format prompt".toByteArray())
+            val formatted = engine.formatPrompt(listOf(Turn("user", prompt)))
+            if (formatted.isBlank()) {
+                return jsonResponse(Response.Status.BAD_REQUEST, JSONObject().put("error", "Failed to format prompt"))
             }
 
-            // Generate response
             val sb = StringBuilder()
-            engine.generate(promptText, maxTokens = maxTokens).collect { piece ->
-                sb.append(piece)
+            var tokenCount = 0
+            runBlocking {
+                engine.generate(formatted, maxTokens = maxTokens).collect { piece ->
+                    sb.append(piece)
+                    tokenCount++
+                }
             }
 
-            val response = JSONObject()
-            response.put("response", sb.toString())
-            response.put("tokens", sb.length)
-
-            return Response.newFixedLength(200, response.toString().toByteArray())
-        } catch (e: Exception) {
-            Log.e("LocalMindAPI", "Error generating response: ${e.message}", e)
-            return Response.newFixedLength(500, "Error: ${e.message}".toByteArray())
+            return jsonResponse(
+                Response.Status.OK,
+                JSONObject()
+                    .put("response", sb.toString())
+                    .put("tokens", tokenCount),
+            )
         }
+
+        private fun jsonResponse(status: Response.Status, payload: JSONObject): Response =
+            newFixedLengthResponse(status, "application/json", payload.toString())
     }
 }

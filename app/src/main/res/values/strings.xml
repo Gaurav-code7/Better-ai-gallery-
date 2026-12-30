@@ -35,9 +35,18 @@
     <string name="text_scale">Text size</string>
     <string name="tts_no_reply">No assistant message to read yet.</string>
     <string name="tts_settings_title">TTS engine</string>
+    <string name="tts_auto_read_label">Auto-read replies aloud</string>
     <string name="tts_auto_read_on">Auto-read replies: ON</string>
     <string name="tts_auto_read_off">Auto-read replies: OFF</string>
     <string name="tts_load_manifest">Load Tts_gen manifest.json</string>
     <string name="tts_loaded_toast">Tts_gen model loaded (%1$d Hz)</string>
     <string name="tts_load_failed">Could not load TTS model</string>
+    <string name="skills_title">Skills</string>
+    <string name="skills_subtitle">Offline skills always work. Online skills require internet.</string>
+    <string name="skill_badge_offline">OFFLINE</string>
+    <string name="skill_badge_online">ONLINE</string>
+    <string name="skill_badge_needs_net">OFFLINE · NET REQUIRED</string>
+    <string name="skill_requires_internet">Internet connection is required to use %1$s.</string>
+    <string name="network_online">Online</string>
+    <string name="network_offline">Offline</string>
 </resources>

@@ -1,36 +1,30 @@
 package com.localmind.app.skills
 
 import android.content.Context
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.flow
 
 /**
- * HelpSkill - lists available skills and their usage
- * Works offline
+ * Lists all registered skills dynamically with their offline/online badge.
  */
-class HelpSkill : Skill {
+class HelpSkill(
+    private val skillsProvider: () -> List<Skill> = { emptyList() },
+) : Skill {
 
-    override fun execute(context: Context, *params: Any): Flow<Any> {
-        return flow {
-            val helpText = """
-            Available Skills:
-            • calc - Calculator (add, subtract, multiply, divide)
-              Example: "add 5 and 3"
-            • search - Web search
-              Example: "search weather forecast"
-            • weather - Weather info (requires internet)
-              Example: "weather Delhi"
-            • info - Device info
-              Example: "device info"
-            • help - Show this help
+    override val id = "help"
+    override val displayName = "Skills Help"
+    override val description = "List available offline and online skills"
+    override val example = "/help"
+    override val connectivity = SkillConnectivity.OFFLINE
+    override val keywords = listOf("list skills", "show skills", "help skills")
 
-            Mediator Modes:
-            • AUTO - Automatically apply skills
-            • MANUAL - Manual skill selection
-            • PROMPT - Ask before applying
-            """.trimIndent()
-
-            emit(helpText)
-        }
+    override suspend fun execute(context: Context, input: String): SkillResult {
+        val list = skillsProvider()
+        val text = buildString {
+            append("**Available Skills**\n")
+            for (skill in list) {
+                val badge = if (skill.connectivity == SkillConnectivity.OFFLINE) "OFFLINE" else "ONLINE"
+                append("- `/${skill.id}` (**$badge**) — ${skill.description} (e.g. `${skill.example}`)\n")
+            }
+        }.trimEnd()
+        return SkillResult(ok = true, title = displayName, content = text)
     }
 }
