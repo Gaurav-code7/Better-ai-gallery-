@@ -20,17 +20,28 @@ class ModelStore(private val context: Context) {
         data class Failed(val reason: String) : ImportResult
     }
 
-    fun lastModel(): File? =
+    fun listModels(): List<File> =
         dir().listFiles()
             ?.filter { it.isFile && it.length() > 0 && it.extension.equals("gguf", true) }
-            ?.maxByOrNull { it.lastModified() }
+            ?.sortedByDescending { it.lastModified() }
+            .orEmpty()
+
+    fun lastModel(): File? = listModels().firstOrNull()
+
+    /** Deletes [file] safely only if it lives inside the managed models directory. */
+    fun deleteModel(file: File): Boolean = runCatching {
+        val base = dir().canonicalFile
+        val target = file.canonicalFile
+        if (target.parentFile != base) return@runCatching false
+        target.isFile && target.delete()
+    }.getOrDefault(false)
 
     /**
      * Copies [uri] into app storage. llama.cpp memory-maps a real path, so the
      * model cannot stay behind a content provider. The size checks turn the old
      * silent "load failed" (really a short copy) into a clear message.
      */
-    fun import(uri: Uri): ImportResult {
+    fun import(uri: Uri, onProgress: ((Int) -> Unit)? = null): ImportResult {
         val name = (displayName(uri) ?: "model.gguf").let {
             if (it.endsWith(".gguf", true)) it else "$it.gguf"
         }
@@ -44,7 +55,28 @@ class ModelStore(private val context: Context) {
         val copied = runCatching {
             context.contentResolver.openInputStream(uri).use { input ->
                 requireNotNull(input) { "Android could not open that file" }
-                dest.outputStream().use { input.copyTo(it, 1 shl 20) }
+                dest.outputStream().use { output ->
+                    val buffer = ByteArray(1 shl 20)
+                    var total = 0L
+                    var lastPct = -1
+                    onProgress?.invoke(0)
+                    while (true) {
+                        val read = input.read(buffer)
+                        if (read < 0) break
+                        if (read == 0) continue
+                        output.write(buffer, 0, read)
+                        total += read
+                        if (expected > 0 && onProgress != null) {
+                            val pct = ((total * 100L) / expected).toInt().coerceIn(0, 100)
+                            if (pct == 100 || pct >= lastPct + 2) {
+                                lastPct = pct
+                                onProgress.invoke(pct)
+                            }
+                        }
+                    }
+                    output.flush()
+                    if (lastPct < 100) onProgress?.invoke(100)
+                }
             }
             dest.length()
         }.getOrElse {

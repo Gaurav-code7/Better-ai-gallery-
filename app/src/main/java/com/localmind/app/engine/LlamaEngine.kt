@@ -137,6 +137,7 @@ class LlamaEngine {
         path: String,
         accelerator: Accelerator,
         preferredContextSize: Int = 2048,
+        maxThreads: Int? = null,
     ): LoadResult {
         loadError?.let {
             return LoadResult(false, 0, 0, "", "Inference library unavailable: $it", false)
@@ -154,7 +155,12 @@ class LlamaEngine {
             Accelerator.GPU -> nLayer + 1          // +1 also offloads the output layer
             Accelerator.CPU_GPU -> (nLayer / 2).coerceAtLeast(1)
         }
-        val threads = recommendedThreads()
+        val baseThreads = recommendedThreads()
+        val threads = if (maxThreads != null) {
+            minOf(baseThreads, maxThreads.coerceAtLeast(1))
+        } else {
+            baseThreads
+        }
         val reqCtx = preferredContextSize.coerceIn(512, 4096)
 
         data class Attempt(val gpu: Int, val ctx: Int, val batch: Int, val mmap: Boolean)

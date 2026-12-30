@@ -12,8 +12,14 @@ class SkillManager(private val context: Context) {
 
     private val skills = linkedMapOf<String, Skill>()
 
+    val notesDb = NotesDb(context)
+
     init {
         registerSkill(CalculatorSkill())
+        registerSkill(ConvertSkill())
+        registerSkill(TimerSkill())
+        registerSkill(NoteSkill(notesDb))
+        registerSkill(NotesListSkill(notesDb))
         registerSkill(InfoSkill())
         registerSkill(HelpSkill { allSkills() })
         registerSkill(SearchSkill())
