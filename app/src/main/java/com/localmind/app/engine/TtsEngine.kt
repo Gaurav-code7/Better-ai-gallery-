@@ -2,7 +2,9 @@ package com.localmind.app.engine
 
 import android.content.Context
 import android.media.AudioAttributes
+import android.media.AudioFocusRequest
 import android.media.AudioFormat
+import android.media.AudioManager
 import android.media.AudioTrack
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
@@ -99,11 +101,29 @@ class TtsEngine(private val context: Context) {
         private set
 
     @Volatile
+    var activeMood: String = ""
+        private set
+
+    @Volatile
     var speed: Float = 1.0f
 
     private var audioTrack: AudioTrack? = null
     private var playbackJob: Job? = null
     private val speaking = AtomicBoolean(false)
+
+    private val audioManager: AudioManager? =
+        runCatching { context.applicationContext.getSystemService(Context.AUDIO_SERVICE) as? AudioManager }
+            .getOrNull()
+    private val focusLock = Any()
+    private var focusRequest: AudioFocusRequest? = null
+    private var hasAudioFocus = false
+    private val audioFocusListener = AudioManager.OnAudioFocusChangeListener { change ->
+        when (change) {
+            AudioManager.AUDIOFOCUS_LOSS,
+            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT,
+            -> stop()
+        }
+    }
 
     // System TextToSpeech fallback when Tts_gen native model weights aren't loaded.
     private var systemTts: TextToSpeech? = null
@@ -141,6 +161,50 @@ class TtsEngine(private val context: Context) {
     private external fun nativePopAudioPcm(handle: Long, outBuffer: ShortArray, maxSamples: Int): Int
     private external fun nativeCancel(handle: Long): Int
 
+    /** Scans the local Tts_gen voices directory for installed voice profiles. */
+    fun listVoices(context: Context = this.context): List<String> = runCatching {
+        val dir = File(context.filesDir, "tts_voices")
+        if (!dir.exists() || !dir.isDirectory) return@runCatching emptyList()
+        dir.listFiles()
+            ?.mapNotNull { entry ->
+                when {
+                    entry.isDirectory -> entry.name
+                    entry.isFile && (entry.extension.equals("json", true) ||
+                        entry.extension.equals("onnx", true) ||
+                        entry.extension.equals("bin", true) ||
+                        entry.extension.equals("safetensors", true)) -> entry.nameWithoutExtension
+                    else -> null
+                }
+            }
+            ?.distinct()
+            ?.sorted()
+            .orEmpty()
+    }.getOrDefault(emptyList())
+
+    /** Returns installed Android system TTS voice names when fallback TTS is ready. */
+    fun listSystemVoices(): List<String> = runCatching {
+        if (!systemTtsReady) return@runCatching emptyList()
+        systemTts?.voices
+            ?.mapNotNull { it.name?.takeIf(String::isNotBlank) }
+            ?.distinct()
+            ?.sorted()
+            .orEmpty()
+    }.getOrDefault(emptyList())
+
+    /** Supported Tts_gen voice mood presets. */
+    fun listMoods(): List<String> = listOf("neutral", "calm", "cheerful", "serious", "whisper")
+
+    /** Applies a specific Android system TTS voice by name (no-op if not found). */
+    fun setSystemVoice(voiceName: String?) {
+        if (!systemTtsReady || voiceName.isNullOrBlank()) return
+        runCatching {
+            val match = systemTts?.voices?.firstOrNull { it.name == voiceName }
+            if (match != null) {
+                systemTts?.voice = match
+            }
+        }
+    }
+
     /** Prepares the optional Android system TTS fallback. */
     fun initFallback() {
         if (systemTts != null) return
@@ -149,9 +213,15 @@ class TtsEngine(private val context: Context) {
                 systemTts?.language = Locale.getDefault()
                 systemTts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                     override fun onStart(utteranceId: String?) = setSpeaking(true)
-                    override fun onDone(utteranceId: String?) = setSpeaking(false)
+                    override fun onDone(utteranceId: String?) {
+                        abandonAudioFocus()
+                        setSpeaking(false)
+                    }
                     @Deprecated("Deprecated in Java")
-                    override fun onError(utteranceId: String?) = setSpeaking(false)
+                    override fun onError(utteranceId: String?) {
+                        abandonAudioFocus()
+                        setSpeaking(false)
+                    }
                 })
                 systemTtsReady = true
             }
@@ -176,6 +246,7 @@ class TtsEngine(private val context: Context) {
             voiceLoaded = false
             activeManifestPath = null
             activeVoiceId = null
+            activeMood = ""
 
             val h = nativeInit(manifestPath, voicesDir, backendType, language, threads, speed)
             if (h == 0L) {
@@ -192,12 +263,19 @@ class TtsEngine(private val context: Context) {
 
     /** Loads a voice profile (and optional mood) inside the configured voices directory. */
     fun loadVoice(voiceId: String, mood: String? = null): Boolean {
+        val normalizedMood = mood?.trim().orEmpty()
+        val nativeMood = if (normalizedMood.isEmpty() || normalizedMood.equals("neutral", true)) {
+            null
+        } else {
+            normalizedMood
+        }
         synchronized(handleLock) {
             val h = handle
             if (h == 0L) return false
-            val st = nativeLoadVoice(h, voiceId, mood)
+            val st = nativeLoadVoice(h, voiceId, nativeMood)
             voiceLoaded = (st == TTS_OK)
             activeVoiceId = if (voiceLoaded) voiceId else null
+            activeMood = if (voiceLoaded) normalizedMood else ""
             if (!voiceLoaded) {
                 Log.w(TAG, "loadVoice($voiceId) failed: ${nativeLastError(h)}")
             }
@@ -210,6 +288,10 @@ class TtsEngine(private val context: Context) {
         val clean = cleanForSpeech(text)
         if (clean.isEmpty()) return
         stop()
+
+        if (!requestAudioFocus()) {
+            Log.w(TAG, "Audio focus not granted; continuing cautiously")
+        }
 
         if (isNativeVoiceReady) {
             ensurePlaybackLoop()
@@ -228,6 +310,8 @@ class TtsEngine(private val context: Context) {
         if (systemTtsReady) {
             systemTts?.setSpeechRate(speed.coerceIn(0.5f, 2.0f))
             systemTts?.speak(clean, TextToSpeech.QUEUE_FLUSH, null, UUID.randomUUID().toString())
+        } else {
+            abandonAudioFocus()
         }
     }
 
@@ -235,6 +319,7 @@ class TtsEngine(private val context: Context) {
     fun pushStreamText(chunk: String) {
         if (chunk.isEmpty()) return
         if (!isNativeVoiceReady) return
+        requestAudioFocus()
         ensurePlaybackLoop()
         synchronized(handleLock) {
             if (handle != 0L) nativePushStreamText(handle, chunk)
@@ -261,12 +346,14 @@ class TtsEngine(private val context: Context) {
             audioTrack?.flush()
         }
         runCatching { systemTts?.stop() }
+        abandonAudioFocus()
         setSpeaking(false)
     }
 
     /** Releases native handle, AudioTrack, coroutine scope, and fallback TTS. */
     fun release() {
         stop()
+        abandonAudioFocus()
         scope.cancel()
         runCatching {
             audioTrack?.release()
@@ -278,12 +365,41 @@ class TtsEngine(private val context: Context) {
                 handle = 0L
             }
             voiceLoaded = false
+            activeMood = ""
         }
         runCatching {
             systemTts?.shutdown()
             systemTts = null
             systemTtsReady = false
         }
+    }
+
+    private fun requestAudioFocus(): Boolean = synchronized(focusLock) {
+        val am = audioManager ?: return true
+        if (hasAudioFocus) return true
+        val req = focusRequest ?: AudioFocusRequest.Builder(
+            AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK,
+        )
+            .setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_ASSISTANCE_ACCESSIBILITY)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                    .build(),
+            )
+            .setOnAudioFocusChangeListener(audioFocusListener)
+            .build()
+            .also { focusRequest = it }
+        val result = runCatching { am.requestAudioFocus(req) }
+            .getOrDefault(AudioManager.AUDIOFOCUS_REQUEST_FAILED)
+        hasAudioFocus = (result == AudioManager.AUDIOFOCUS_REQUEST_GRANTED)
+        hasAudioFocus
+    }
+
+    private fun abandonAudioFocus() = synchronized(focusLock) {
+        val req = focusRequest ?: return
+        if (!hasAudioFocus) return
+        runCatching { audioManager?.abandonAudioFocusRequest(req) }
+        hasAudioFocus = false
     }
 
     private fun ensurePlaybackLoop() {
@@ -344,6 +460,7 @@ class TtsEngine(private val context: Context) {
                     }
                 }
             } finally {
+                abandonAudioFocus()
                 setSpeaking(false)
             }
         }

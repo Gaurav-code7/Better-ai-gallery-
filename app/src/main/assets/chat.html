@@ -2,11 +2,13 @@
 <html><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="stylesheet" href="katex/katex.min.css">
+<link rel="stylesheet" href="hljs/atom-one-dark.min.css">
 <script src="katex/katex.min.js"></script>
 <script src="marked.min.js"></script>
 <script src="purify.min.js"></script>
+<script src="hljs/highlight.min.js"></script>
 <style>
-:root{color-scheme:dark;--bg:#000;--panel:#111116;--user:#251b38;--userLine:#493468;--accent:#a78bfa;--text:#f5f3fa;--muted:#aaa5b2;--line:#2d2d35;--bad:#ffb4ab}
+:root{color-scheme:dark;--bg:#000000;--panel:#111116;--container:#17171D;--outline:#34343D;--user:#251b38;--userLine:#493468;--accent:#A78BFA;--success:#6EE7B7;--text:#F5F3FA;--secondary:#B9B5C3;--muted:#aaa5b2;--line:#2d2d35;--bad:#ffb4ab}
 *{box-sizing:border-box}
 html,body{background:var(--bg);color:var(--text)}
 body{font-family:Roboto,system-ui,sans-serif;margin:0;padding:10px 10px 22px;font-size:15px;line-height:1.55;-webkit-text-size-adjust:100%}
@@ -16,26 +18,46 @@ body{font-family:Roboto,system-ui,sans-serif;margin:0;padding:10px 10px 22px;fon
 .assistant{background:var(--panel);border:1px solid var(--line)}
 .role{position:absolute;top:9px;left:14px;font-size:10px;letter-spacing:.08em;color:var(--muted);text-transform:uppercase}
 .copybar{position:absolute;top:7px;right:8px}
-.cbtn{font-size:11px;background:#222229;color:#d8d4df;border:1px solid #393943;border-radius:8px;padding:4px 9px;font-family:inherit}
+.cbtn{font-size:11px;background:#222229;color:#d8d4df;border:1px solid #393943;border-radius:8px;padding:4px 9px;font-family:inherit;transition:background-color .18s ease,color .18s ease,border-color .18s ease}
 .cbtn:active{background:var(--accent);color:#100b18}
+.cbtn.copied{background:rgba(110,231,183,.16);color:var(--success);border-color:rgba(110,231,183,.45)}
 pre{background:#08080b;border:1px solid #2b2b34;padding:12px;border-radius:12px;overflow-x:auto;position:relative}
 code{font-family:ui-monospace,Menlo,monospace;font-size:13px;color:#e9e5f0}
-.tablewrap{overflow-x:auto}
+pre code.hljs{background:transparent;padding:0;color:inherit}
+.tablewrap{overflow-x:auto;position:relative}
 table{border-collapse:collapse;width:100%}
 th,td{border-bottom:1px solid var(--line);padding:7px 8px;text-align:left;white-space:nowrap}
 .mathblock{margin:10px 0;position:relative}
 .mathscroll{overflow-x:auto;overflow-y:hidden;padding:6px 0}
+.mathblock.is-scrollable::after,.tablewrap.is-scrollable::after{content:'Swipe \2192';position:absolute;top:6px;right:0;font-size:10px;line-height:1;letter-spacing:.02em;color:var(--secondary);padding:3px 6px 3px 22px;background:linear-gradient(to right,rgba(17,17,22,0),var(--panel) 55%);pointer-events:none;transition:opacity .2s ease}
+.tablewrap.is-scrollable::after{top:2px}
+.mathblock.is-scrollable.scrolled::after,.tablewrap.is-scrollable.scrolled::after{opacity:0}
 .katex-display{margin:0}
 .mathinline{cursor:pointer}
 .mathbad{color:var(--muted);font-style:italic;font-size:13px}
-.texbtn{font-size:10px;color:var(--accent);background:none;border:0;padding:2px 4px;font-family:inherit}
+.texbtn{font-size:10px;color:var(--accent);background:none;border:0;padding:2px 4px;font-family:inherit;transition:color .18s ease}
+.texbtn.copied{color:var(--success)}
 .pending{color:var(--muted);letter-spacing:.2em}
-.empty{color:#8f8a99;text-align:center;margin-top:34%;font-size:14px;line-height:1.7}
-.empty strong{color:#ddd8e5;font-weight:500}
+.thinking-dots{display:inline-flex;align-items:center;gap:5px;padding:6px 2px}
+.thinking-dots span{width:7px;height:7px;border-radius:50%;background:var(--accent);opacity:.32;animation:lmPulse 1.2s ease-in-out infinite}
+.thinking-dots span:nth-child(2){animation-delay:.18s}
+.thinking-dots span:nth-child(3){animation-delay:.36s}
+@keyframes lmPulse{0%,80%,100%{opacity:.28;transform:scale(.82)}40%{opacity:1;transform:scale(1.08)}}
+.body.collapsible{position:relative}
+.body.collapsible.collapsed{max-height:360px;overflow:hidden}
+.body.collapsible.collapsed::after{content:'';position:absolute;left:0;right:0;bottom:0;height:72px;background:linear-gradient(to bottom,rgba(17,17,22,0),var(--panel));pointer-events:none}
+.expand-btn{display:inline-flex;align-items:center;margin-top:8px;font-size:12px;font-weight:500;color:var(--accent);background:var(--container);border:1px solid var(--outline);border-radius:999px;padding:4px 12px;font-family:inherit;cursor:pointer}
+.expand-btn:active{background:var(--accent);color:#100b18}
+.empty{color:#8f8a99;text-align:center;margin-top:26%;font-size:14px;line-height:1.7}
+.empty strong{color:var(--text);font-weight:500}
+.starter-chips{display:flex;flex-wrap:wrap;justify-content:center;gap:8px;margin-top:18px;padding:0 8px}
+.starter-chips.hidden{display:none}
+.starter-chip{font-size:12px;color:var(--text);background:var(--container);border:1px solid var(--outline);border-radius:999px;padding:7px 14px;font-family:inherit;cursor:pointer;transition:border-color .15s ease,background-color .15s ease,color .15s ease}
+.starter-chip:active{background:var(--user);border-color:var(--accent);color:var(--accent)}
 a{color:#bca7ff}
 </style></head><body>
 <div id="banner" class="banner" style="display:none"></div>
-<div id="chat"><div class="empty" id="empty"><strong>Choose a GGUF model</strong><br>Everything stays on this device.<br>Maths appears as proper notation, with LaTeX available to copy.</div></div>
+<div id="chat"><div class="empty" id="empty"><strong>Choose a GGUF model</strong><br>Everything stays on this device.<br>Maths appears as proper notation, with LaTeX available to copy.<div class="starter-chips" id="starter-chips"><button type="button" class="starter-chip" data-prompt="Explain how neural networks work in simple terms.">Explain a concept</button><button type="button" class="starter-chip" data-prompt="Summarize the following text into 3 key bullet points:&#10;">Summarize text</button><button type="button" class="starter-chip" data-prompt="Write a clean Python function to check if a string is a palindrome.">Write Python code</button><button type="button" class="starter-chip" data-prompt="Translate the following message into natural Hinglish:&#10;">Translate to Hinglish</button></div></div></div>
 <script>
 /* ---------------------------------------------------------------------------
  * LocalMind offline chat renderer.
@@ -50,8 +72,15 @@ var chat = document.getElementById('chat');
 var sources = [];
 var SLOT_OPEN = '@@LM';
 var SLOT_CLOSE = '@@';
+var syntaxHighlightEnabled = true;
+var thinkingActive = false;
+var starterChipsVisible = true;
+var emptyMarkup = chat.innerHTML;
+var scrollNotifyFrame = null;
+var lastNotifiedAtBottom = null;
 
-/* A missing library must be visible, never a silently unrendered equation. */
+/* A missing library must be visible, never a silently unrendered equation.
+   highlight.js is an optional enhancement and stays silent when absent. */
 (function boot(){
   var missing = [];
   if (typeof katex === 'undefined' || !katex.renderToString) missing.push('KaTeX');
@@ -63,6 +92,7 @@ var SLOT_CLOSE = '@@';
     b.textContent = 'Renderer assets missing from this build: ' + missing.join(', ') +
       '. Maths and formatting will not display correctly.';
   }
+  wireStarters(chat);
 })();
 
 function copy(t){
@@ -70,8 +100,74 @@ function copy(t){
   else if (navigator.clipboard) navigator.clipboard.writeText(t);
 }
 
+function flashCopied(btn, originalLabel){
+  if (!btn) return;
+  if (btn._copyTimer) {
+    clearTimeout(btn._copyTimer);
+    btn._copyTimer = null;
+  }
+  var orig = originalLabel || btn.dataset.origLabel || btn.textContent;
+  btn.dataset.origLabel = orig;
+  btn.textContent = 'Copied \u2713';
+  btn.classList.add('copied');
+  btn._copyTimer = setTimeout(function(){
+    btn.textContent = btn.dataset.origLabel || orig;
+    btn.classList.remove('copied');
+    btn._copyTimer = null;
+  }, 1500);
+}
+
 function escapeHtml(s){
   return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+}
+
+function thinkingMarkup(){
+  return '<div class="thinking-dots" aria-label="Thinking"><span></span><span></span><span></span></div>';
+}
+
+function setSyntaxHighlight(enabled){
+  syntaxHighlightEnabled = !!enabled;
+}
+
+function highlightCode(el){
+  if (!syntaxHighlightEnabled || !el) return;
+  if (typeof hljs !== 'undefined') {
+    var blocks = el.querySelectorAll('pre code');
+    for (var i = 0; i < blocks.length; i++) {
+      var code = blocks[i];
+      if (code.dataset.highlighted === 'yes') continue;
+      try {
+        if (typeof hljs.highlightElement === 'function') hljs.highlightElement(code);
+        else if (typeof hljs.highlightBlock === 'function') hljs.highlightBlock(code);
+      } catch (e) {}
+    }
+  }
+}
+
+function wireStarters(root){
+  if (!root) return;
+  var chipsWrap = root.querySelector('#starter-chips');
+  if (chipsWrap) chipsWrap.classList.toggle('hidden', !starterChipsVisible);
+  var chips = root.querySelectorAll('.starter-chip');
+  for (var i = 0; i < chips.length; i++) {
+    var chip = chips[i];
+    if (chip.dataset.wired) continue;
+    chip.dataset.wired = '1';
+    chip.onclick = (function(node){
+      return function(){
+        var prompt = node.dataset.prompt || node.textContent || '';
+        if (window.Android && typeof window.Android.useStarter === 'function') {
+          window.Android.useStarter(prompt);
+        }
+      };
+    })(chip);
+  }
+}
+
+function setStarterChipsVisible(visible){
+  starterChipsVisible = !!visible;
+  var chips = document.getElementById('starter-chips');
+  if (chips) chips.classList.toggle('hidden', !starterChipsVisible);
 }
 
 /* --------------------------------------------------------------- maths ---- */
@@ -185,6 +281,45 @@ function toHtml(md, streaming){
 
 /* ------------------------------------------------------------- wiring ----- */
 
+function updateScrollHints(el){
+  if (!el) return;
+  var i, node, scroller;
+  var mathblocks = el.querySelectorAll('.mathblock');
+  for (i = 0; i < mathblocks.length; i++) {
+    node = mathblocks[i];
+    scroller = node.querySelector('.mathscroll');
+    if (!scroller) continue;
+    if (scroller.scrollWidth > scroller.clientWidth + 2) {
+      node.classList.add('is-scrollable');
+      node.classList.toggle('scrolled', scroller.scrollLeft > 4);
+      if (!scroller.dataset.scrollHintWired) {
+        scroller.dataset.scrollHintWired = '1';
+        scroller.addEventListener('scroll', (function(block, scr){
+          return function(){ block.classList.toggle('scrolled', scr.scrollLeft > 4); };
+        })(node, scroller), {passive: true});
+      }
+    } else {
+      node.classList.remove('is-scrollable', 'scrolled');
+    }
+  }
+  var tables = el.querySelectorAll('.tablewrap');
+  for (i = 0; i < tables.length; i++) {
+    node = tables[i];
+    if (node.scrollWidth > node.clientWidth + 2) {
+      node.classList.add('is-scrollable');
+      node.classList.toggle('scrolled', node.scrollLeft > 4);
+      if (!node.dataset.scrollHintWired) {
+        node.dataset.scrollHintWired = '1';
+        node.addEventListener('scroll', (function(tw){
+          return function(){ tw.classList.toggle('scrolled', tw.scrollLeft > 4); };
+        })(node), {passive: true});
+      }
+    } else {
+      node.classList.remove('is-scrollable', 'scrolled');
+    }
+  }
+}
+
 function wire(el){
   var i, n;
   var tex = el.querySelectorAll('.texbtn');
@@ -192,7 +327,12 @@ function wire(el){
     n = tex[i];
     if (n.dataset.wired) continue;
     n.dataset.wired = '1';
-    n.onclick = (function(node){ return function(){ copy(decodeURIComponent(node.dataset.tex)); }; })(n);
+    n.onclick = (function(node){
+      return function(){
+        copy(decodeURIComponent(node.dataset.tex));
+        flashCopied(node, 'Copy LaTeX');
+      };
+    })(n);
   }
   var inline = el.querySelectorAll('.mathinline');
   for (i = 0; i < inline.length; i++) {
@@ -206,45 +346,136 @@ function wire(el){
     n = pres[i];
     if (n.dataset.wired) continue;
     n.dataset.wired = '1';
-    var btn = document.createElement('button');
-    btn.className = 'cbtn';
-    btn.textContent = 'Copy code';
-    btn.style.cssText = 'position:absolute;top:7px;right:7px';
-    btn.onclick = (function(pre){
+    var btn = n.querySelector(':scope > .cbtn');
+    if (!btn) {
+      btn = document.createElement('button');
+      btn.className = 'cbtn';
+      btn.textContent = 'Copy code';
+      btn.style.cssText = 'position:absolute;top:7px;right:7px';
+      n.appendChild(btn);
+    }
+    btn.onclick = (function(pre, b){
       return function(){
         var c = pre.querySelector('code');
         copy(c ? c.innerText : pre.innerText);
+        flashCopied(b, 'Copy code');
       };
-    })(n);
-    n.appendChild(btn);
+    })(n, btn);
   }
+  updateScrollHints(el);
 }
 
 function fill(body, md, streaming){
+  delete body.dataset.thinking;
   body.innerHTML = toHtml(md, streaming);
   wire(body);
+  if (!streaming) highlightCode(body);
+}
+
+function wireExpandButton(btn, body){
+  btn.onclick = function(){
+    var collapsed = body.classList.toggle('collapsed');
+    btn.textContent = collapsed ? 'Show more' : 'Show less';
+    scheduleScrollNotify();
+  };
+}
+
+function applyCollapseIfLong(msg, rawMd){
+  if (!msg || !msg.classList.contains('assistant')) return;
+  var body = msg.querySelector('.body');
+  if (!body) return;
+  var existing = msg.querySelector('.expand-btn');
+  if (existing) existing.parentNode.removeChild(existing);
+  body.classList.remove('collapsible', 'collapsed');
+  var textLen = String(rawMd == null ? '' : rawMd).length;
+  if (textLen > 1200 || body.scrollHeight > 460) {
+    body.classList.add('collapsible', 'collapsed');
+    var btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'expand-btn';
+    btn.textContent = 'Show more';
+    wireExpandButton(btn, body);
+    msg.appendChild(btn);
+  }
 }
 
 function atBottom(){
   return (window.innerHeight + window.pageYOffset) >= (document.body.scrollHeight - 80);
 }
 
+function notifyScrollState(force){
+  if (!window.Android || typeof window.Android.onScrollState !== 'function') return;
+  var bottom = atBottom();
+  if (!force && bottom === lastNotifiedAtBottom) return;
+  lastNotifiedAtBottom = bottom;
+  try { window.Android.onScrollState(bottom); } catch (e) {}
+}
+
+function scheduleScrollNotify(){
+  if (scrollNotifyFrame) return;
+  scrollNotifyFrame = requestAnimationFrame(function(){
+    scrollNotifyFrame = null;
+    notifyScrollState(false);
+  });
+}
+
+window.addEventListener('scroll', scheduleScrollNotify, {passive: true});
+
+function setThinking(active){
+  thinkingActive = !!active;
+  var nodes = chat.querySelectorAll('.msg');
+  if (!nodes.length) return;
+  var last = nodes[nodes.length - 1];
+  if (!last.classList.contains('assistant')) return;
+  var body = last.querySelector('.body');
+  if (!body) return;
+  var lastIdx = sources.length - 1;
+  var hasContent = lastIdx >= 0 && String(sources[lastIdx] == null ? '' : sources[lastIdx]).trim().length > 0;
+  if (thinkingActive) {
+    if (!hasContent) {
+      body.dataset.thinking = '1';
+      body.innerHTML = thinkingMarkup();
+    }
+  } else if (body.dataset.thinking === '1') {
+    delete body.dataset.thinking;
+    if (!hasContent) body.innerHTML = '';
+  }
+}
+
+function wireCopyButton(cb, idx){
+  if (!cb) return;
+  cb.onclick = function(){
+    copy(sources[idx] != null ? sources[idx] : '');
+    flashCopied(cb, 'Copy');
+  };
+}
+
 function addMessage(role, md){
   var e = document.getElementById('empty');
   if (e) e.parentNode.removeChild(e);
+  var raw = String(md == null ? '' : md);
   var idx = sources.length;
-  sources.push(md);
+  sources.push(raw);
   var div = document.createElement('div');
   div.className = 'msg ' + role;
+  div.dataset.md = encodeURIComponent(raw);
   div.innerHTML =
     '<div class="role">' + (role === 'user' ? 'You' : 'Local model') + '</div>' +
     '<div class="copybar"><button class="cbtn" data-copy="' + idx + '">Copy</button></div>' +
     '<div class="body"></div>';
-  var cb = div.querySelector('[data-copy]');
-  cb.onclick = function(){ copy(sources[idx]); };
-  fill(div.querySelector('.body'), md, false);
+  wireCopyButton(div.querySelector('[data-copy]'), idx);
+  var body = div.querySelector('.body');
+  if (role === 'assistant' && !raw.trim() && thinkingActive) {
+    body.dataset.thinking = '1';
+    body.innerHTML = thinkingMarkup();
+  } else {
+    fill(body, raw, false);
+  }
   chat.appendChild(div);
+  updateScrollHints(div);
+  if (role === 'assistant' && raw.trim()) applyCollapseIfLong(div, raw);
   window.scrollTo(0, document.body.scrollHeight);
+  notifyScrollState(true);
 }
 
 /* Only the streaming message is re-rendered, never the whole conversation. */
@@ -252,29 +483,113 @@ var pendingFrame = null;
 function updateLast(md){
   var idx = sources.length - 1;
   if (idx < 0) return;
-  sources[idx] = md;
+  var raw = String(md == null ? '' : md);
+  sources[idx] = raw;
+  var hasToken = raw.trim().length > 0;
+  if (hasToken) thinkingActive = false;
   if (pendingFrame) return;
   pendingFrame = requestAnimationFrame(function(){
     pendingFrame = null;
     var nodes = chat.querySelectorAll('.msg');
     if (!nodes.length) return;
+    var msg = nodes[nodes.length - 1];
+    var current = sources[sources.length - 1];
+    msg.dataset.md = encodeURIComponent(current);
+    var body = msg.querySelector('.body');
     var stick = atBottom();
-    fill(nodes[nodes.length - 1].querySelector('.body'), sources[sources.length - 1], true);
+    if (!current.trim() && thinkingActive) {
+      body.dataset.thinking = '1';
+      body.innerHTML = thinkingMarkup();
+    } else {
+      fill(body, current, true);
+    }
     if (stick) window.scrollTo(0, document.body.scrollHeight);
+    scheduleScrollNotify();
   });
 }
 
 /* Called once the stream ends so held equations are finalised. */
 function finishLast(){
+  if (pendingFrame) {
+    cancelAnimationFrame(pendingFrame);
+    pendingFrame = null;
+  }
+  thinkingActive = false;
   var idx = sources.length - 1;
   if (idx < 0) return;
   var nodes = chat.querySelectorAll('.msg');
   if (!nodes.length) return;
-  fill(nodes[nodes.length - 1].querySelector('.body'), sources[idx], false);
+  var msg = nodes[nodes.length - 1];
+  var raw = sources[idx];
+  msg.dataset.md = encodeURIComponent(raw);
+  fill(msg.querySelector('.body'), raw, false);
+  updateScrollHints(msg);
+  if (msg.classList.contains('assistant')) applyCollapseIfLong(msg, raw);
   window.scrollTo(0, document.body.scrollHeight);
+  notifyScrollState(true);
 }
 
-function scrollToEnd(){ window.scrollTo(0, document.body.scrollHeight); }
+function clearChat(){
+  if (pendingFrame) {
+    cancelAnimationFrame(pendingFrame);
+    pendingFrame = null;
+  }
+  thinkingActive = false;
+  sources = [];
+  chat.innerHTML = emptyMarkup;
+  wireStarters(chat);
+  window.scrollTo(0, 0);
+  notifyScrollState(true);
+}
+
+function getSnapshotHtml(){
+  return chat.innerHTML;
+}
+
+function restoreSnapshotHtml(html){
+  if (pendingFrame) {
+    cancelAnimationFrame(pendingFrame);
+    pendingFrame = null;
+  }
+  thinkingActive = false;
+  chat.innerHTML = String(html == null ? '' : html);
+  sources = [];
+  var msgs = chat.querySelectorAll('.msg');
+  for (var i = 0; i < msgs.length; i++) {
+    var msg = msgs[i];
+    var md = '';
+    if (msg.dataset.md) {
+      try { md = decodeURIComponent(msg.dataset.md); } catch (e) { md = ''; }
+    }
+    sources.push(md);
+    var cb = msg.querySelector('[data-copy]');
+    if (cb) {
+      cb.dataset.copy = String(i);
+      cb.classList.remove('copied');
+      if (cb.dataset.origLabel) cb.textContent = cb.dataset.origLabel;
+      wireCopyButton(cb, i);
+    }
+    var expandBtn = msg.querySelector('.expand-btn');
+    var body = msg.querySelector('.body');
+    if (expandBtn && body) wireExpandButton(expandBtn, body);
+  }
+  var wired = chat.querySelectorAll('[data-wired]');
+  for (var j = 0; j < wired.length; j++) {
+    delete wired[j].dataset.wired;
+  }
+  var hintWired = chat.querySelectorAll('[data-scroll-hint-wired]');
+  for (var k = 0; k < hintWired.length; k++) {
+    delete hintWired[k].dataset.scrollHintWired;
+  }
+  wireStarters(chat);
+  wire(chat);
+  notifyScrollState(true);
+}
+
+function scrollToEnd(){
+  window.scrollTo(0, document.body.scrollHeight);
+  notifyScrollState(true);
+}
 
 /* Renders a fixed sample so maths support can be checked without a model. */
 function selfTest(){

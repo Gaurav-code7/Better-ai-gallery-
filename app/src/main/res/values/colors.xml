@@ -15,4 +15,6 @@
     <color name="status_offline_bg">#123026</color>
     <color name="status_online_bg">#241C3D</color>
     <color name="status_disabled_bg">#23232A</color>
+    <color name="warning">#FBBF24</color>
+    <color name="status_warning_bg">#2B2410</color>
 </resources>
