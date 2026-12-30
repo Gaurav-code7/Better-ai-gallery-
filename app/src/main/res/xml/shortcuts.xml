@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="shortcut_new_chat"
+        android:enabled="true"
+        android:icon="@drawable/ic_new_chat"
+        android:shortcutShortLabel="@string/shortcut_new_chat_short"
+        android:shortcutLongLabel="@string/shortcut_new_chat_long">
+        <intent
+            android:action="com.localmind.app.ACTION_NEW_CHAT"
+            android:targetPackage="com.localmind.app"
+            android:targetClass="com.localmind.app.ui.MainActivity" />
+    </shortcut>
+
+    <shortcut
+        android:shortcutId="shortcut_voice_chat"
+        android:enabled="true"
+        android:icon="@drawable/ic_microphone"
+        android:shortcutShortLabel="@string/shortcut_voice_chat_short"
+        android:shortcutLongLabel="@string/shortcut_voice_chat_long">
+        <intent
+            android:action="com.localmind.app.ACTION_VOICE_CHAT"
+            android:targetPackage="com.localmind.app"
+            android:targetClass="com.localmind.app.ui.MainActivity" />
+    </shortcut>
+
+    <shortcut
+        android:shortcutId="shortcut_notes"
+        android:enabled="true"
+        android:icon="@drawable/ic_skills"
+        android:shortcutShortLabel="@string/shortcut_notes_short"
+        android:shortcutLongLabel="@string/shortcut_notes_long">
+        <intent
+            android:action="com.localmind.app.ACTION_OPEN_NOTES"
+            android:targetPackage="com.localmind.app"
+            android:targetClass="com.localmind.app.ui.MainActivity" />
+    </shortcut>
+</shortcuts>
