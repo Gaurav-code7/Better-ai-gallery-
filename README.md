@@ -5,7 +5,7 @@ Run any llama.cpp-compatible `.gguf` model fully on your Android phone. No accou
 [![Android CI](https://github.com/officialprincekr/Better-ai-gallery-/actions/workflows/android-ci.yml/badge.svg)](https://github.com/officialprincekr/Better-ai-gallery-/actions/workflows/android-ci.yml)
 [![Release](https://github.com/officialprincekr/Better-ai-gallery-/actions/workflows/release.yml/badge.svg)](https://github.com/officialprincekr/Better-ai-gallery-/actions/workflows/release.yml)
 
-**Current release: 2.1.0** — see [CHANGELOG.md](CHANGELOG.md) and the [Releases page](https://github.com/officialprincekr/Better-ai-gallery-/releases).
+**Version 2.1.0** — see [CHANGELOG.md](CHANGELOG.md). Published builds (stable and beta) appear on the [Releases page](https://github.com/officialprincekr/Better-ai-gallery-/releases).
 
 Inspired by [Google AI Edge Gallery](https://github.com/google-ai-edge/gallery): a model card, an accelerator selector, live token statistics and a chat surface. LocalMind differs in two ways: it runs **GGUF** models through llama.cpp instead of LiteRT bundles, and it shows mathematics as real typeset equations instead of raw LaTeX.
 
@@ -50,7 +50,7 @@ The layer count is read from the GGUF header before loading. Changing the mode r
 ## Install
 
 1. Open the [latest release](https://github.com/officialprincekr/Better-ai-gallery-/releases/latest).
-2. Download `LocalMind-v2.1.0-cpu.apk` (recommended — runs everywhere) or `LocalMind-v2.1.0-gpu.apk` (arm64 phones with a working Vulkan driver).
+2. Download the CPU APK (recommended — runs everywhere) or the GPU APK (arm64 phones with a working Vulkan driver) from the latest release. Assets are named `LocalMind-v<version>-cpu.apk` / `LocalMind-v<version>-gpu.apk` (beta builds carry a `-beta.N` suffix in both tag and filename).
 3. Optionally verify the download: `sha256sum -c SHA256SUMS.txt`.
 4. Install the `.apk`, allowing installs from your browser/files app if Android asks.
 
@@ -96,6 +96,8 @@ Maintainers publish a release by tagging — CI does the rest:
 3. `git tag vX.Y.Z && git push origin vX.Y.Z`
 
 The [Release workflow](.github/workflows/release.yml) verifies the tag matches `versionName`, builds the CPU and GPU release APKs, verifies their contents with `scripts/verify_apk.sh`, writes `SHA256SUMS.txt`, and publishes a GitHub Release with the changelog section as notes. It can also be run manually from the Actions tab.
+
+Rolling betas need no version bump: tag `vX.Y.Z-beta.N` (e.g. `v2.1.0-beta.3`) against the current `versionName` to publish a GitHub **prerelease** for small in-progress changes. Reserve version bumps for real stable public releases.
 
 Stable signing is configured once via the **Generate Signing Keystore** workflow plus these repo secrets: `KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEYSTORE_ALIAS`, `KEY_PASSWORD`. Never commit a keystore or a signing password.
 

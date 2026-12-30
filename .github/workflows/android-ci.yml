@@ -51,6 +51,12 @@ jobs:
       - name: Fetch pinned llama.cpp
         run: bash scripts/fetch_llama_cpp.sh
 
+      - name: Fetch native TTS engine
+        # Required in CI (unlike the best-effort release fetch): this proves
+        # libttsjni.so / libtts_engine.so compile for both ABIs before any
+        # release tag is cut, so a broken native TTS build fails here first.
+        run: bash scripts/fetch_tts_engine.sh
+
       - name: Bundle offline chat assets
         run: bash scripts/fetch_web_assets.sh
 
