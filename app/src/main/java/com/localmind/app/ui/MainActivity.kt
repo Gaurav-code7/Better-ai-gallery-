@@ -10,6 +10,8 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
+import android.view.Menu
+import android.view.MenuItem
 import android.view.View
 import android.view.inputmethod.EditorInfo
 import android.webkit.JavascriptInterface
@@ -25,15 +27,20 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.updatePadding
 import androidx.lifecycle.lifecycleScope
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.localmind.app.BuildConfig
 import com.localmind.app.R
 import com.localmind.app.databinding.ActivityMainBinding
+import com.localmind.app.databinding.DialogTtsSettingsBinding
 import com.localmind.app.engine.Accelerator
 import com.localmind.app.engine.LlamaEngine
 import com.localmind.app.engine.LoadResult
 import com.localmind.app.engine.ModelStore
 import com.localmind.app.engine.TtsEngine
 import com.localmind.app.engine.Turn
+import com.localmind.app.skills.NetworkMonitor
+import com.localmind.app.skills.SkillManager
+import com.localmind.app.skills.SkillMediator
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancelAndJoin
@@ -50,6 +57,9 @@ class MainActivity : AppCompatActivity() {
     private lateinit var b: ActivityMainBinding
     private val engine = LlamaEngine()
     private lateinit var ttsEngine: TtsEngine
+    private lateinit var networkMonitor: NetworkMonitor
+    private lateinit var skillManager: SkillManager
+    private lateinit var skillMediator: SkillMediator
     private lateinit var store: ModelStore
     private val loadMutex = Mutex()
 
@@ -89,6 +99,9 @@ class MainActivity : AppCompatActivity() {
         installKeyboardFallback()
 
         store = ModelStore(this)
+        networkMonitor = NetworkMonitor(this)
+        skillManager = SkillManager(this)
+        skillMediator = SkillMediator(skillManager)
         engine.init()
         ttsEngine = TtsEngine(this).also { tts ->
             tts.initFallback()
@@ -131,6 +144,33 @@ class MainActivity : AppCompatActivity() {
         }
 
         store.lastModel()?.let { modelPath = it.absolutePath; reload() }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        networkMonitor.register()
+    }
+
+    override fun onStop() {
+        networkMonitor.unregister()
+        super.onStop()
+    }
+
+    override fun onCreateOptionsMenu(menu: Menu): Boolean {
+        menuInflater.inflate(R.menu.menu_main, menu)
+        return true
+    }
+
+    override fun onOptionsItemSelected(item: MenuItem): Boolean {
+        if (item.itemId == R.id.action_skills) {
+            SkillsSheet.show(this, skillManager, networkMonitor.isOnline()) { skill ->
+                b.etInput.setText(skill.example)
+                b.etInput.setSelection(b.etInput.text.length)
+                b.etInput.requestFocus()
+            }
+            return true
+        }
+        return super.onOptionsItemSelected(item)
     }
 
     // ------------------------------------------------------------- insets
@@ -270,7 +310,7 @@ class MainActivity : AppCompatActivity() {
             loadMutex.withLock {
                 val r = withContext(Dispatchers.Default) { engine.load(path, want) }
                 b.btnImport.isEnabled = true
-                b.btnSend.isEnabled = r.ok
+                b.btnSend.isEnabled = true
                 diagnostics = buildDiagnostics(f, r)
                 b.tvModel.text = when {
                     !r.ok -> getString(R.string.load_failed_short)
@@ -291,6 +331,28 @@ class MainActivity : AppCompatActivity() {
         val text = b.etInput.text.toString().trim()
         if (text.isEmpty()) return
         if (genJob?.isActive == true) { toast(getString(R.string.still_answering)); return }
+
+        // Check offline/online skills first so skills like /calc and /info work even without a GGUF loaded.
+        val match = skillMediator.match(text)
+        if (match != null) {
+            b.etInput.setText("")
+            addMessage("user", text)
+            history.add(Turn("user", text))
+            lifecycleScope.launch {
+                val res = skillMediator.execute(match, networkMonitor.isOnline())
+                val reply = if (res.offlineBlocked) {
+                    toast(getString(R.string.skill_requires_internet, match.skill.displayName))
+                    "_${res.content}_"
+                } else {
+                    res.content
+                }
+                addMessage("assistant", reply)
+                history.add(Turn("assistant", reply))
+                if (autoReadTts && res.ok) ttsEngine.speak(reply)
+            }
+            return
+        }
+
         if (!engine.isLoaded || loadMutex.isLocked) { toast(getString(R.string.model_not_ready)); return }
 
         b.etInput.setText("")
@@ -330,7 +392,7 @@ class MainActivity : AppCompatActivity() {
                 // Finalises any equation that was held back mid stream.
                 b.webChat.evaluateJavascript("if(window.finishLast)finishLast();", null)
                 b.btnStop.isEnabled = false
-                b.btnSend.isEnabled = engine.isLoaded
+                b.btnSend.isEnabled = true
             }
         }
     }
@@ -351,24 +413,32 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showTtsSettingsDialog() {
-        val autoLabel = getString(if (autoReadTts) R.string.tts_auto_read_on else R.string.tts_auto_read_off)
-        val items = mutableListOf(autoLabel)
-        if (ttsEngine.isNativeAvailable) {
-            items += getString(R.string.tts_load_manifest)
+        val db = DialogTtsSettingsBinding.inflate(layoutInflater)
+        db.tvTtsBackend.text = ttsEngine.usingBackendLabel
+        db.switchAutoRead.isChecked = autoReadTts
+        db.sliderSpeed.value = ttsEngine.speed.coerceIn(0.75f, 1.5f)
+        db.tvSpeedValue.text = String.format(Locale.US, "%.2fx", db.sliderSpeed.value)
+        db.btnLoadManifest.visibility = if (ttsEngine.isNativeAvailable) View.VISIBLE else View.GONE
+
+        db.switchAutoRead.setOnCheckedChangeListener { _, checked ->
+            autoReadTts = checked
         }
-        AlertDialog.Builder(this)
-            .setTitle("${getString(R.string.tts_settings_title)} · ${ttsEngine.usingBackendLabel}")
-            .setItems(items.toTypedArray()) { _, which ->
-                when (which) {
-                    0 -> {
-                        autoReadTts = !autoReadTts
-                        toast(getString(if (autoReadTts) R.string.tts_auto_read_on else R.string.tts_auto_read_off))
-                    }
-                    1 -> ttsManifestPicker.launch(arrayOf("application/json", "*/*"))
-                }
-            }
-            .setNegativeButton(R.string.diagnostics_close, null)
-            .show()
+        db.sliderSpeed.addOnChangeListener { _, value, _ ->
+            ttsEngine.speed = value
+            db.tvSpeedValue.text = String.format(Locale.US, "%.2fx", value)
+        }
+
+        val dialog = MaterialAlertDialogBuilder(this)
+            .setTitle(R.string.tts_settings_title)
+            .setView(db.root)
+            .setPositiveButton(R.string.diagnostics_close, null)
+            .create()
+
+        db.btnLoadManifest.setOnClickListener {
+            dialog.dismiss()
+            ttsManifestPicker.launch(arrayOf("application/json", "*/*"))
+        }
+        dialog.show()
     }
 
     private fun loadTtsManifest(uri: Uri) {

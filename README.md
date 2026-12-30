@@ -49,21 +49,21 @@ Start small: Qwen2.5 1.5B, Gemma 2 2B or Llama 3.2 1B in `Q4_K_M`. The file shou
 
 ## New Features
 
-### Voice Input
-- Tap the **Microphone** button on the composer to speak your message
-- Speech-to-text converts your voice to text and feeds it into the chat
-- Works with all supported GGUF models
-- Hold the button to stop listening if needed
+### Offline & Online Skills
+- Tap the **Skills** icon in the top bar to browse built-in skills with live connectivity status:
+  - **Offline skills** (`calc`, `info`, `help`) always run on-device — even with no internet or no GGUF model loaded.
+  - **Online skills** (`search`, `weather`) require validated internet access; when offline they automatically appear **greyed out** with an **Offline · Net Required** badge and show a clear notice on tap.
+- Run any skill directly using slash commands (`/calc 12 * 4`, `/info`, `/help`, `/weather Delhi`, `/search llama.cpp`).
 
 ### Read-Aloud (Text-to-Speech)
-- Tap the **Listen** button to hear assistant messages read aloud
-- Voice output reads chat messages with natural speech
-- Can be toggled on/off in the app
+- Tap the **Listen** button in the composer to read the latest assistant reply aloud (or stop playback).
+- Long-press **Listen** to open the Material 3 TTS settings popup: toggle **Auto-read replies**, adjust **Speech speed**, or load a `Tts_gen` `manifest.json` model.
+- Falls back cleanly to Android system `TextToSpeech` when no native `Tts_gen` model weights are loaded.
 
-### Accessibility Enhancements
-- Text size automatically scales with system font settings
-- Improved contrast ratios for better readability
-- Screen reader friendly labels on all interactive elements
+### Privacy & Local API
+- Core LLM inference and offline skills run 100% on-device with zero telemetry.
+- `INTERNET` permission is used only for user-initiated online skills (`search`, `weather`).
+- `LocalMindApiServer` is opt-in (off by default) and binds strictly to `127.0.0.1`.
 
 ## Build locally
 

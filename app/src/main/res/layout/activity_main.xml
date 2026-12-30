@@ -202,7 +202,7 @@
                 android:layout_marginStart="4dp"
                 android:insetTop="0dp"
                 android:insetBottom="0dp"
-                android:enabled="false"
+                android:enabled="true"
                 android:contentDescription="@string/action_send"
                 app:icon="@drawable/ic_send"
                 app:iconGravity="textStart"
