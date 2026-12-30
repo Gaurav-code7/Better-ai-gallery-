@@ -1,15 +1,21 @@
 package com.localmind.app.ui
 
+import android.Manifest
 import android.app.ActivityManager
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.Color
 import android.graphics.Rect
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
+import android.speech.RecognitionListener
+import android.speech.RecognizerIntent
+import android.speech.SpeechRecognizer
 import android.view.Menu
 import android.view.MenuItem
 import android.view.View
@@ -26,6 +32,7 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.updatePadding
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.localmind.app.BuildConfig
@@ -70,6 +77,12 @@ class MainActivity : AppCompatActivity() {
     private val history = mutableListOf<Turn>()
     private var autoReadTts = false
 
+    // Voice input (SpeechRecognizer -> composer text).
+    private var recognizer: SpeechRecognizer? = null
+    private var voiceActive = false
+    /** True once a partial result has replaced the composer text. */
+    private var voicePartialShown = false
+
     /** System bar and IME insets, kept apart so either can update alone. */
     private var barTop = 0
     private var barBottom = 0
@@ -83,6 +96,12 @@ class MainActivity : AppCompatActivity() {
     private val ttsManifestPicker = registerForActivityResult(
         ActivityResultContracts.OpenDocument()
     ) { uri -> uri?.let { loadTtsManifest(it) } }
+
+    private val micPermission = registerForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) startListening() else toast(getString(R.string.voice_permission))
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -129,6 +148,7 @@ class MainActivity : AppCompatActivity() {
             engine.stop()
             ttsEngine.stop()
         }
+        b.btnMic.setOnClickListener { onMicTap() }
         b.btnListen.setOnClickListener { onListenClick() }
         b.btnListen.setOnLongClickListener {
             showTtsSettingsDialog()
@@ -397,6 +417,93 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    // ------------------------------------------------------------- voice input
+
+    private fun onMicTap() {
+        if (voiceActive) {
+            recognizer?.stopListening()
+            voicePartialShown = false
+            setVoiceActive(false)
+            return
+        }
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO)
+            != PackageManager.PERMISSION_GRANTED
+        ) {
+            micPermission.launch(Manifest.permission.RECORD_AUDIO)
+            return
+        }
+        startListening()
+    }
+
+    private fun startListening() {
+        if (!SpeechRecognizer.isSpeechRecognizerAvailable(this)) {
+            toast(getString(R.string.voice_unavailable))
+            return
+        }
+        val recognizer = recognizer ?: SpeechRecognizer.createSpeechRecognizer(this)
+            .also { this.recognizer = it }
+        recognizer.setRecognitionListener(object : RecognitionListener {
+            override fun onReadyForSpeech(params: Bundle?) = Unit
+            override fun onBeginningOfSpeech() = Unit
+            override fun onRmsChanged(rmsdB: Float) = Unit
+            override fun onBufferReceived(buffer: ByteArray?) = Unit
+            override fun onEndOfSpeech() = setVoiceActive(false)
+            override fun onError(error: Int) {
+                voicePartialShown = false
+                setVoiceActive(false)
+                toast(getString(R.string.voice_unavailable))
+            }
+            override fun onResults(results: Bundle?) {
+                val wasPartial = voicePartialShown
+                voicePartialShown = false
+                setVoiceActive(false)
+                val text = results
+                    ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                    ?.firstOrNull()
+                    ?.trim()
+                if (!text.isNullOrEmpty()) {
+                    if (wasPartial) {
+                        // The composer already shows the partial text; the
+                        // final result replaces it instead of appending.
+                        b.etInput.setText(text)
+                    } else {
+                        val existing = b.etInput.text.toString().trim()
+                        b.etInput.setText(if (existing.isEmpty()) text else "$existing $text")
+                    }
+                    b.etInput.setSelection(b.etInput.text.length)
+                }
+            }
+            override fun onPartialResults(partialResults: Bundle?) {
+                val text = partialResults
+                    ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                    ?.firstOrNull()
+                if (!text.isNullOrEmpty()) {
+                    b.etInput.setText(text)
+                    voicePartialShown = true
+                }
+            }
+            override fun onEvent(eventType: Int, params: Bundle?) = Unit
+        })
+        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+            putExtra(
+                RecognizerIntent.EXTRA_LANGUAGE_MODEL,
+                RecognizerIntent.LANGUAGE_MODEL_FREE_FORM
+            )
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale.getDefault().toLanguageTag())
+            putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+        }
+        setVoiceActive(true)
+        recognizer.startListening(intent)
+    }
+
+    private fun setVoiceActive(active: Boolean) {
+        voiceActive = active
+        b.btnMic.contentDescription = getString(
+            if (active) R.string.voice_stop else R.string.action_microphone
+        )
+        if (active) toast(getString(R.string.voice_listening))
+    }
+
     // ------------------------------------------------------------- TTS
 
     private fun onListenClick() {
@@ -587,6 +694,8 @@ class MainActivity : AppCompatActivity() {
     private fun toast(s: String) = Toast.makeText(this, s, Toast.LENGTH_SHORT).show()
 
     override fun onDestroy() {
+        recognizer?.destroy()
+        recognizer = null
         engine.stop()
         ttsEngine.release()
         if (genJob?.isActive != true) engine.unload()

@@ -49,4 +49,6 @@
     <string name="skill_requires_internet">Internet connection is required to use %1$s.</string>
     <string name="network_online">Online</string>
     <string name="network_offline">Offline</string>
+    <string name="voice_unavailable">Voice recognition is not available on this device</string>
+    <string name="voice_listening">Listening… tap the microphone again to stop</string>
 </resources>
