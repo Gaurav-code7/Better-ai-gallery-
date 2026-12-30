@@ -13,6 +13,9 @@ Voice input and read-aloud finished and wired into the UI, the skills system int
 - **Local API server (opt-in)**: HTTP API on `127.0.0.1:8080` (`GET /api/v1/health`, `POST /api/v1/chat`) serving the loaded model via NanoHTTPD. Off by default; binds to loopback only.
 - **Generation settings**: gear-icon dialog for temperature, top-P, top-K, repetition penalty, max tokens, context size and an optional system prompt, persisted in `SettingsStore` and applied via a new native sampling control (`nativeSetSampling`); context-size changes reload the model.
 - **Live voice conversation mode (opt-in, guarded)**: hands-free loop — mic auto-sends, TTS speaks the reply, mic restarts, with barge-in. Off by default; `DeviceCapabilityGuard` warns (RAM/cores/model size) before enabling it on weaker devices.
+- **More offline skills + safety**: notes (local SQLite via `NotesDb`), unit/currency conversion and timer skills join the offline set; battery/thermal guards temper heavy work; TTS respects audio focus.
+- **Backup, app lock, sharing**: versioned local JSON backup/restore of settings, notes and chat history; optional biometric/device-credential app lock (`AppLockManager`); share intent (`ACTION_SEND`) into the chat and launcher shortcuts; dedicated landscape layout; settings presets.
+- **Chat WebView polish**: offline highlight.js syntax highlighting for code blocks (fetched by `scripts/fetch_web_assets.sh`), thinking indicator, copy-button feedback, expand/collapse, scroll hints and starter chips.
 - **Release workflow**: pushing a `vX.Y.Z` tag now builds signed release APKs (CPU required, GPU best effort), verifies them with `scripts/verify_apk.sh`, generates `SHA256SUMS.txt`, and publishes a GitHub Release with these notes. Optional stable signing via `KEYSTORE_*` secrets; the keystore generator workflow no longer ships a hardcoded password.
 - GitHub release-notes configuration (`.github/release.yml`) and release badges in the README.
 

@@ -25,7 +25,11 @@ Inspired by [Google AI Edge Gallery](https://github.com/google-ai-edge/gallery):
 | Statistics | Tokens generated and tokens per second |
 | Voice input | Microphone button on the composer: speech-to-text via Android `SpeechRecognizer`, text lands in the composer ready to send |
 | Read-aloud | Listen button speaks the last assistant reply. Uses the native `Tts_gen` ONNX engine (AudioTrack streaming) when a model manifest is loaded, otherwise falls back to Android `TextToSpeech`. Long-press for TTS settings (auto-read, speed, load manifest) |
-| Skills | Skills sheet (toolbar icon) and slash commands (`/calc 12 * 4`, `/info`, `/help`, `/weather Delhi`, `/search llama.cpp`). Offline skills (`calc`, `info`, `help`) always run on-device; online skills (`search`, `weather`) are gated by a live network monitor and greyed out offline |
+| Skills | Skills sheet (toolbar icon) and slash commands (`/calc 12 * 4`, `/info`, `/help`, `/weather Delhi`, `/search llama.cpp`). Offline skills (`calc`, `info`, `help`, notes, convert, timer) always run on-device; online skills (`search`, `weather`) are gated by a live network monitor and greyed out offline |
+| Backup & lock | Local JSON backup/restore of settings, notes and chat history (never the GGUF file); optional biometric/device-credential app lock |
+| Guarded performance | Battery/thermal-aware guards warn before heavy work (live voice, large contexts) on hot or low-battery devices |
+| Sharing & shortcuts | Share text into LocalMind from other apps, launcher shortcuts for quick actions, full landscape layout |
+| Code display | Offline syntax highlighting (highlight.js bundled at build time) for code blocks in replies |
 | Settings | Gear icon opens generation settings: temperature, top-P, top-K, repetition penalty, max tokens, context size, system prompt — persisted locally and applied live where possible (context changes reload the model) |
 | Live voice loop | Optional hands-free conversation mode: mic auto-sends, TTS speaks the reply, then the mic restarts (barge-in supported). Off by default; a device capability guard warns before enabling it on low-RAM/low-core phones |
 | Compatibility | Android 8.0+ (API 26), `arm64-v8a` and `x86_64` |
@@ -111,11 +115,14 @@ app/src/main/cpp/        JNI bridges: llama-jni.cpp, tts-jni.cpp (optional Tts_g
 app/src/main/java/com/localmind/app/
   engine/                LlamaEngine, ModelStore, TtsEngine (native + Android fallback),
                          SettingsStore (generation settings), DeviceCapabilityGuard
+                         (RAM/battery/thermal), BackupManager (JSON backup/restore)
   ui/                    MainActivity (chat, voice input, read-aloud, live voice loop, skills)
   ui/SkillsSheet.kt      Skills bottom sheet with connectivity gating
   ui/SettingsDialog.kt   Generation settings dialog
+  security/              AppLockManager (biometric/device-credential lock)
   api/                   LocalMindApiServer (opt-in, 127.0.0.1:8080)
-  skills/                Calculator, info, search, weather, help + mediator + network monitor
+  skills/                Calculator, convert, timer, notes (+ NotesDb), info, search,
+                         weather, help + mediator + network monitor
 app/src/main/assets/     Offline KaTeX chat renderer (chat.html)
 app/src/androidTest/     On-device engine test
 scripts/                 Dependency fetchers (llama.cpp, TTS engine, web assets) and APK verification
