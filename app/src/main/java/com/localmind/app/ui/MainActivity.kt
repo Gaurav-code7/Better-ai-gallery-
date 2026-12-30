@@ -40,9 +40,11 @@ import com.localmind.app.R
 import com.localmind.app.databinding.ActivityMainBinding
 import com.localmind.app.databinding.DialogTtsSettingsBinding
 import com.localmind.app.engine.Accelerator
+import com.localmind.app.engine.GenerationSettings
 import com.localmind.app.engine.LlamaEngine
 import com.localmind.app.engine.LoadResult
 import com.localmind.app.engine.ModelStore
+import com.localmind.app.engine.SettingsStore
 import com.localmind.app.engine.TtsEngine
 import com.localmind.app.engine.Turn
 import com.localmind.app.skills.NetworkMonitor
@@ -68,6 +70,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var skillManager: SkillManager
     private lateinit var skillMediator: SkillMediator
     private lateinit var store: ModelStore
+    private lateinit var settingsStore: SettingsStore
+    private var genSettings = GenerationSettings()
     private val loadMutex = Mutex()
 
     private var modelPath: String? = null
@@ -76,6 +80,7 @@ class MainActivity : AppCompatActivity() {
     private var diagnostics = ""
     private val history = mutableListOf<Turn>()
     private var autoReadTts = false
+    private var waitingForTtsRestart = false
 
     // Voice input (SpeechRecognizer -> composer text).
     private var recognizer: SpeechRecognizer? = null
@@ -118,6 +123,8 @@ class MainActivity : AppCompatActivity() {
         installKeyboardFallback()
 
         store = ModelStore(this)
+        settingsStore = SettingsStore(this)
+        genSettings = settingsStore.load()
         networkMonitor = NetworkMonitor(this)
         skillManager = SkillManager(this)
         skillMediator = SkillMediator(skillManager)
@@ -130,6 +137,14 @@ class MainActivity : AppCompatActivity() {
                     b.btnListen.contentDescription = getString(
                         if (speaking) R.string.tts_stop else R.string.action_listen
                     )
+                    if (!speaking && waitingForTtsRestart && genSettings.continuousVoice) {
+                        waitingForTtsRestart = false
+                        b.root.postDelayed({
+                            if (genSettings.continuousVoice && !voiceActive && genJob?.isActive != true) {
+                                startListening()
+                            }
+                        }, 300)
+                    }
                 }
             }
         }
@@ -145,6 +160,7 @@ class MainActivity : AppCompatActivity() {
         b.btnImport.setOnClickListener { picker.launch(arrayOf("*/*")) }
         b.btnSend.setOnClickListener { onSend() }
         b.btnStop.setOnClickListener {
+            waitingForTtsRestart = false
             engine.stop()
             ttsEngine.stop()
         }
@@ -182,15 +198,35 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onOptionsItemSelected(item: MenuItem): Boolean {
-        if (item.itemId == R.id.action_skills) {
-            SkillsSheet.show(this, skillManager, networkMonitor.isOnline()) { skill ->
-                b.etInput.setText(skill.example)
-                b.etInput.setSelection(b.etInput.text.length)
-                b.etInput.requestFocus()
+        return when (item.itemId) {
+            R.id.action_skills -> {
+                SkillsSheet.show(this, skillManager, networkMonitor.isOnline()) { skill ->
+                    b.etInput.setText(skill.example)
+                    b.etInput.setSelection(b.etInput.text.length)
+                    b.etInput.requestFocus()
+                }
+                true
             }
-            return true
+            R.id.action_settings -> {
+                SettingsDialog.show(this, genSettings, modelPath) { updated, contextChanged ->
+                    genSettings = updated
+                    settingsStore.save(updated)
+                    if (updated.continuousVoice) {
+                        autoReadTts = true
+                    } else {
+                        waitingForTtsRestart = false
+                    }
+                    if (contextChanged && modelPath != null) {
+                        reload()
+                    } else {
+                        engine.applySampling(updated)
+                        toast(getString(R.string.settings_saved))
+                    }
+                }
+                true
+            }
+            else -> super.onOptionsItemSelected(item)
         }
-        return super.onOptionsItemSelected(item)
     }
 
     // ------------------------------------------------------------- insets
@@ -328,7 +364,11 @@ class MainActivity : AppCompatActivity() {
             engine.stop()
             genJob?.cancelAndJoin()
             loadMutex.withLock {
-                val r = withContext(Dispatchers.Default) { engine.load(path, want) }
+                val r = withContext(Dispatchers.Default) {
+                    engine.load(path, want, genSettings.contextSize).also { res ->
+                        if (res.ok) engine.applySampling(genSettings)
+                    }
+                }
                 b.btnImport.isEnabled = true
                 b.btnSend.isEnabled = true
                 diagnostics = buildDiagnostics(f, r)
@@ -380,19 +420,21 @@ class MainActivity : AppCompatActivity() {
         addMessage("user", text)
         addMessage("assistant", "")
 
-        val prompt = engine.formatPrompt(history)
+        val prompt = engine.formatPrompt(history, genSettings.systemPrompt)
         val sb = StringBuilder()
         var tokens = 0
         val started = SystemClock.elapsedRealtime()
         b.btnStop.isEnabled = true
         b.btnSend.isEnabled = false
 
-        val streamNativeTts = autoReadTts && ttsEngine.isNativeVoiceReady
-        if (autoReadTts) ttsEngine.stop()
+        val useTts = autoReadTts || genSettings.continuousVoice
+        val streamNativeTts = useTts && ttsEngine.isNativeVoiceReady
+        if (useTts) ttsEngine.stop()
+        waitingForTtsRestart = genSettings.continuousVoice
 
         genJob = lifecycleScope.launch {
             try {
-                engine.generate(prompt).collect { piece ->
+                engine.generate(prompt, maxTokens = genSettings.maxTokens).collect { piece ->
                     sb.append(piece)
                     tokens++
                     streamAssistant(sb.toString())
@@ -401,11 +443,12 @@ class MainActivity : AppCompatActivity() {
                 }
                 updateStats(tokens, started)
                 if (sb.isBlank()) {
+                    waitingForTtsRestart = false
                     streamAssistant("_(no output, try a shorter question)_")
                 } else {
                     val reply = sb.toString()
                     history.add(Turn("assistant", reply))
-                    if (autoReadTts && !streamNativeTts) ttsEngine.speak(reply)
+                    if (useTts && !streamNativeTts) ttsEngine.speak(reply)
                 }
             } finally {
                 if (streamNativeTts) ttsEngine.flushStream()
@@ -421,11 +464,14 @@ class MainActivity : AppCompatActivity() {
 
     private fun onMicTap() {
         if (voiceActive) {
+            waitingForTtsRestart = false
             recognizer?.stopListening()
             voicePartialShown = false
             setVoiceActive(false)
             return
         }
+        // Barge-in: interrupt active TTS before listening.
+        ttsEngine.stop()
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO)
             != PackageManager.PERMISSION_GRANTED
         ) {
@@ -471,6 +517,9 @@ class MainActivity : AppCompatActivity() {
                         b.etInput.setText(if (existing.isEmpty()) text else "$existing $text")
                     }
                     b.etInput.setSelection(b.etInput.text.length)
+                    if (genSettings.continuousVoice) {
+                        onSend()
+                    }
                 }
             }
             override fun onPartialResults(partialResults: Bundle?) {

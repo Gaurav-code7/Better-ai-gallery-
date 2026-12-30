@@ -19,8 +19,8 @@ Without `fetch_tts_engine.sh` the build compiles no `libttsjni.so` and read-alou
 Requires JDK 17, Android SDK 35, NDK 27.2.12479018, CMake 3.22.1.
 
 ## Project Structure
-- `app/src/main/java/com/localmind/app/engine/` - llama.cpp engine and model store (`LlamaEngine.kt`, `ModelStore.kt`), plus `TtsEngine.kt` (native `Tts_gen` engine with Android `TextToSpeech` fallback)
-- `app/src/main/java/com/localmind/app/ui/` - `MainActivity.kt` (chat, voice input, read-aloud, skills) and `SkillsSheet.kt` (skills bottom sheet with connectivity gating)
+- `app/src/main/java/com/localmind/app/engine/` - llama.cpp engine and model store (`LlamaEngine.kt`, `ModelStore.kt`), plus `TtsEngine.kt` (native `Tts_gen` engine with Android `TextToSpeech` fallback), `SettingsStore.kt` (persisted generation settings) and `DeviceCapabilityGuard.kt` (RAM/CPU checks before heavy features)
+- `app/src/main/java/com/localmind/app/ui/` - `MainActivity.kt` (chat, voice input, read-aloud, live voice loop, skills), `SkillsSheet.kt` (skills bottom sheet with connectivity gating) and `SettingsDialog.kt` (generation settings dialog)
 - `app/src/main/java/com/localmind/app/api/` - `LocalMindApiServer.kt`: opt-in loopback-only API server (`127.0.0.1:8080`, off by default)
 - `app/src/main/java/com/localmind/app/skills/` - skill system integrated into the UI (`SkillManager`, `SkillMediator` slash commands, `NetworkMonitor` online/offline gating; offline skills: calc/info/help, online skills: search/weather)
 - `app/src/main/cpp/` - JNI bridges: `llama-jni.cpp` (llama.cpp) and `tts-jni.cpp` (optional `Tts_gen` native TTS engine, fetched by `scripts/fetch_tts_engine.sh`)

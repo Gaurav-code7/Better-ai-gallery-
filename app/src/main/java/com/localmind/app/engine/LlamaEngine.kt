@@ -97,6 +97,9 @@ class LlamaEngine {
     private external fun nativeStart(handle: Long, prompt: String, nPredict: Int): Int
     private external fun nativeNext(handle: Long): String?
     private external fun nativeStop(handle: Long)
+    private external fun nativeSetSampling(
+        handle: Long, temp: Float, topP: Float, topK: Int, repeatPenalty: Float,
+    )
 
     val isLoaded: Boolean get() = handle != 0L
     val vulkanCompiled: Boolean get() = BuildConfig.VULKAN_COMPILED
@@ -130,7 +133,11 @@ class LlamaEngine {
      *   - direct reads instead of mmap, for storage that refuses a large mapping
      *   - CPU placement, for a GPU driver that rejects the model
      */
-    fun load(path: String, accelerator: Accelerator): LoadResult {
+    fun load(
+        path: String,
+        accelerator: Accelerator,
+        preferredContextSize: Int = 2048,
+    ): LoadResult {
         loadError?.let {
             return LoadResult(false, 0, 0, "", "Inference library unavailable: $it", false)
         }
@@ -148,15 +155,17 @@ class LlamaEngine {
             Accelerator.CPU_GPU -> (nLayer / 2).coerceAtLeast(1)
         }
         val threads = recommendedThreads()
+        val reqCtx = preferredContextSize.coerceIn(512, 4096)
 
         data class Attempt(val gpu: Int, val ctx: Int, val batch: Int, val mmap: Boolean)
 
         val attempts = buildList {
-            add(Attempt(wanted, 2048, 256, true))
-            add(Attempt(wanted, 1024, 128, true))
+            add(Attempt(wanted, reqCtx, 256, true))
+            if (reqCtx > 2048) add(Attempt(wanted, 2048, 256, true))
+            if (reqCtx > 1024) add(Attempt(wanted, 1024, 128, true))
             add(Attempt(wanted, 1024, 128, false))
             if (wanted > 0) {
-                add(Attempt(0, 2048, 256, true))
+                add(Attempt(0, minOf(reqCtx, 2048), 256, true))
                 add(Attempt(0, 1024, 128, true))
                 add(Attempt(0, 1024, 128, false))
             }
@@ -203,6 +212,17 @@ class LlamaEngine {
         if (handle != 0L) nativeStop(handle)
     }
 
+    fun applySampling(settings: GenerationSettings) {
+        if (handle == 0L) return
+        nativeSetSampling(
+            handle,
+            settings.temperature,
+            settings.topP,
+            settings.topK,
+            settings.repeatPenalty,
+        )
+    }
+
     /**
      * Builds the prompt with the model's own chat template.
      *
@@ -210,11 +230,13 @@ class LlamaEngine {
      * any marker still embedded in stored text would be a second, misplaced
      * copy.
      */
-    fun formatPrompt(history: List<Turn>): String {
+    fun formatPrompt(history: List<Turn>, systemPrompt: String = ""): String {
         if (handle == 0L) return ""
-        val clean = history
-            .map { Turn(it.role, stripTemplateMarkers(it.content)) }
-            .filter { it.content.isNotBlank() }
+        val clean = buildList {
+            val sys = stripTemplateMarkers(systemPrompt.trim())
+            if (sys.isNotEmpty()) add(Turn("system", sys))
+            history.mapTo(this) { Turn(it.role, stripTemplateMarkers(it.content)) }
+        }.filter { it.content.isNotBlank() }
         if (clean.isEmpty()) return ""
         return nativeApplyTemplate(
             handle,
