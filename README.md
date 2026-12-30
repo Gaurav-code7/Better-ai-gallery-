@@ -26,6 +26,8 @@ Inspired by [Google AI Edge Gallery](https://github.com/google-ai-edge/gallery):
 | Voice input | Microphone button on the composer: speech-to-text via Android `SpeechRecognizer`, text lands in the composer ready to send |
 | Read-aloud | Listen button speaks the last assistant reply. Uses the native `Tts_gen` ONNX engine (AudioTrack streaming) when a model manifest is loaded, otherwise falls back to Android `TextToSpeech`. Long-press for TTS settings (auto-read, speed, load manifest) |
 | Skills | Skills sheet (toolbar icon) and slash commands (`/calc 12 * 4`, `/info`, `/help`, `/weather Delhi`, `/search llama.cpp`). Offline skills (`calc`, `info`, `help`) always run on-device; online skills (`search`, `weather`) are gated by a live network monitor and greyed out offline |
+| Settings | Gear icon opens generation settings: temperature, top-P, top-K, repetition penalty, max tokens, context size, system prompt — persisted locally and applied live where possible (context changes reload the model) |
+| Live voice loop | Optional hands-free conversation mode: mic auto-sends, TTS speaks the reply, then the mic restarts (barge-in supported). Off by default; a device capability guard warns before enabling it on low-RAM/low-core phones |
 | Compatibility | Android 8.0+ (API 26), `arm64-v8a` and `x86_64` |
 
 ### Local API server (opt-in library)
@@ -68,7 +70,8 @@ CI builds are also available per commit: open the latest green [Android CI](http
 3. Type a message — or tap the **microphone** button, speak, then tap it again to stop and review the text.
 4. After a reply arrives, tap the **listen** button to hear it read aloud; tap again to stop. Long-press it for TTS settings (auto-read replies, speech speed, load a `Tts_gen` `manifest.json` model).
 5. Tap the **skills** icon in the toolbar (or type a slash command like `/calc 12 * 4`) to run a built-in skill. Online skills need internet and are disabled while offline.
-6. The stop button interrupts generation and read-aloud; the model stays loaded.
+6. Tap the **gear** icon to tune generation settings, or enable **live voice conversation mode** there for a hands-free mic → reply → read-aloud loop (guarded by a device capability check).
+7. The stop button interrupts generation and read-aloud; the model stays loaded.
 
 Start small: Qwen2.5 1.5B, Gemma 2 2B or Llama 3.2 1B in `Q4_K_M`. The file should fit in free RAM with about 1 GB to spare.
 
@@ -106,9 +109,11 @@ Stable signing is configured once via the **Generate Signing Keystore** workflow
 ```
 app/src/main/cpp/        JNI bridges: llama-jni.cpp, tts-jni.cpp (optional Tts_gen engine)
 app/src/main/java/com/localmind/app/
-  engine/                LlamaEngine, ModelStore, TtsEngine (native + Android fallback)
-  ui/                    MainActivity (chat, voice input, read-aloud, skills)
+  engine/                LlamaEngine, ModelStore, TtsEngine (native + Android fallback),
+                         SettingsStore (generation settings), DeviceCapabilityGuard
+  ui/                    MainActivity (chat, voice input, read-aloud, live voice loop, skills)
   ui/SkillsSheet.kt      Skills bottom sheet with connectivity gating
+  ui/SettingsDialog.kt   Generation settings dialog
   api/                   LocalMindApiServer (opt-in, 127.0.0.1:8080)
   skills/                Calculator, info, search, weather, help + mediator + network monitor
 app/src/main/assets/     Offline KaTeX chat renderer (chat.html)

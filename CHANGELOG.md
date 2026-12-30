@@ -4,13 +4,15 @@ All notable changes to LocalMind are recorded here. Dates are release dates.
 
 ## 2.1.0 — 2026-12-30
 
-Voice input and read-aloud finished and wired into the UI, the skills system integrated into the chat (sheet + slash commands) with connectivity gating, the local API server repaired and hardened, and a proper release pipeline publishing APKs to GitHub Releases. Includes the merged TTS-engine and skills/API integration work (PRs #4 and #5).
+Voice input and read-aloud finished and wired into the UI, the skills system integrated into the chat (sheet + slash commands) with connectivity gating, the local API server repaired and hardened, and a proper release pipeline publishing APKs to GitHub Releases. Includes the merged TTS-engine and skills/API integration work (PRs #4 and #5) and the generation-settings/live-voice integration from Gaurav-code7.
 
 ### Added
 - **Voice input**: microphone button on the composer using Android `SpeechRecognizer` (with runtime `RECORD_AUDIO` permission handling). Partial results preview in the composer and the final result replaces them for review before sending.
 - **Read-aloud (TTS)**: listen button reads the latest assistant reply through `TtsEngine` — the native `Tts_gen` ONNX engine with AudioTrack streaming when a model manifest is loaded, falling back cleanly to Android `TextToSpeech`. Long-press opens the Material 3 TTS settings popup (auto-read replies, speech speed, load a `Tts_gen` `manifest.json`).
 - **Skills in the UI**: skills bottom sheet (toolbar icon) and slash commands (`/calc`, `/info`, `/help`, `/weather`, `/search`) backed by `SkillManager`/`SkillMediator`. Offline skills always run on-device; online skills are gated by `NetworkMonitor`, shown greyed out with a NET REQUIRED badge while offline.
 - **Local API server (opt-in)**: HTTP API on `127.0.0.1:8080` (`GET /api/v1/health`, `POST /api/v1/chat`) serving the loaded model via NanoHTTPD. Off by default; binds to loopback only.
+- **Generation settings**: gear-icon dialog for temperature, top-P, top-K, repetition penalty, max tokens, context size and an optional system prompt, persisted in `SettingsStore` and applied via a new native sampling control (`nativeSetSampling`); context-size changes reload the model.
+- **Live voice conversation mode (opt-in, guarded)**: hands-free loop — mic auto-sends, TTS speaks the reply, mic restarts, with barge-in. Off by default; `DeviceCapabilityGuard` warns (RAM/cores/model size) before enabling it on weaker devices.
 - **Release workflow**: pushing a `vX.Y.Z` tag now builds signed release APKs (CPU required, GPU best effort), verifies them with `scripts/verify_apk.sh`, generates `SHA256SUMS.txt`, and publishes a GitHub Release with these notes. Optional stable signing via `KEYSTORE_*` secrets; the keystore generator workflow no longer ships a hardcoded password.
 - GitHub release-notes configuration (`.github/release.yml`) and release badges in the README.
 
