@@ -2,16 +2,22 @@ name: Release
 
 # Publishes installable APKs to GitHub Releases.
 #
-# Maintainer flow:
+# Stable release flow (reserve version bumps for real public releases):
 #   1. Bump versionCode + versionName in app/build.gradle.kts.
 #   2. Add a matching "## X.Y.Z" section to CHANGELOG.md.
 #   3. git tag vX.Y.Z && git push origin vX.Y.Z
+#
+# Rolling beta flow (no version bump, for small in-progress changes):
+#   git tag vX.Y.Z-beta.N && git push origin vX.Y.Z-beta.N
+#   where X.Y.Z is the current versionName. Beta tags publish as GitHub
+#   prereleases and reuse the "## X.Y.Z" changelog section when present.
 #
 # This workflow then builds the CPU release APK (required), the GPU/Vulkan
 # release APK (best effort), verifies both, writes SHA256SUMS.txt, and
 # creates (or updates) the GitHub Release for the tag with the changelog
 # section as notes. It can also be run manually from the Actions tab with a
-# tag name; the tag must exactly match versionName in app/build.gradle.kts.
+# tag name; the tag's base version must match versionName in
+# app/build.gradle.kts (exact for stable, "-beta.N" suffix allowed).
 #
 # Signing: if the KEYSTORE_BASE64 / KEYSTORE_PASSWORD / KEYSTORE_ALIAS /
 # KEY_PASSWORD secrets are configured (see "Generate Signing Keystore"
@@ -24,7 +30,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Release tag to publish, e.g. v2.1.0 (must match versionName)"
+        description: "Release tag to publish, e.g. v2.1.0 or v2.1.0-beta.1 (base must match versionName)"
         required: true
         default: "v2.1.0"
 
@@ -48,6 +54,7 @@ jobs:
     outputs:
       tag: ${{ steps.ver.outputs.tag }}
       version: ${{ steps.ver.outputs.version }}
+      base_version: ${{ steps.ver.outputs.base_version }}
     steps:
       - uses: actions/checkout@v4
 
@@ -64,19 +71,36 @@ jobs:
             *) echo "::error::Release tag must look like vX.Y.Z or vX.Y.Z-beta.N (got '$TAG')"; exit 1 ;;
           esac
           VERSION="${TAG#v}"
+          # Split stable base version from an optional prerelease suffix.
+          # Stable tags (vX.Y.Z) must equal versionName exactly; beta tags
+          # (vX.Y.Z-beta.N) only need the base to equal versionName, so
+          # rolling betas never require a version bump.
           BASE_VERSION="${VERSION%%-*}"
+          SUFFIX=""
+          if [ "$VERSION" != "$BASE_VERSION" ]; then
+            SUFFIX="${VERSION#"$BASE_VERSION"-}"
+          fi
+          if [ -n "$SUFFIX" ] && ! [[ "$SUFFIX" =~ ^beta\.[0-9]+$ ]]; then
+            echo "::error::Prerelease suffix must look like beta.N (got '$SUFFIX' in tag '$TAG'). Use vX.Y.Z-beta.1, vX.Y.Z-beta.2, ..."
+            exit 1
+          fi
           GRADLE_VERSION="$(grep -E 'versionName[[:space:]]*=' app/build.gradle.kts | head -1 | sed -E 's/.*"([^"]+)".*/\1/')"
           [ -n "$GRADLE_VERSION" ] || { echo "::error::Could not read versionName from app/build.gradle.kts"; exit 1; }
-          if [ "$VERSION" != "$GRADLE_VERSION" ] && [ "$BASE_VERSION" != "$GRADLE_VERSION" ]; then
-            echo "::error::Tag $TAG (base version $BASE_VERSION) does not match versionName $GRADLE_VERSION in app/build.gradle.kts. Use a prerelease suffix like v${GRADLE_VERSION}-beta.1 or bump versionCode/versionName for a new stable release."
+          if [ "$BASE_VERSION" != "$GRADLE_VERSION" ]; then
+            echo "::error::Tag $TAG (base version $BASE_VERSION) does not match versionName $GRADLE_VERSION in app/build.gradle.kts. For a stable release, bump versionCode/versionName and update CHANGELOG.md first. For a rolling beta, tag v$GRADLE_VERSION-beta.N instead - no bump needed."
             exit 1
           fi
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "base_version=$BASE_VERSION" >> "$GITHUB_OUTPUT"
           {
             echo "### Release $TAG"
             echo ""
-            echo "- versionName in app/build.gradle.kts: $GRADLE_VERSION (matches tag)"
+            if [ -n "$SUFFIX" ]; then
+              echo "- Type: rolling beta (prerelease, base versionName $GRADLE_VERSION - no bump required)"
+            else
+              echo "- Type: stable (versionName $GRADLE_VERSION matches tag)"
+            fi
             echo "- llama.cpp pin: ${LLAMA_TAG}"
           } >> "$GITHUB_STEP_SUMMARY"
 
@@ -279,6 +303,7 @@ jobs:
       GH_REPO: ${{ github.repository }}
       TAG: ${{ needs.check.outputs.tag }}
       VERSION: ${{ needs.check.outputs.version }}
+      BASE_VERSION: ${{ needs.check.outputs.base_version }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -309,7 +334,8 @@ jobs:
           cat dist/SHA256SUMS.txt
 
           # Notes = the matching CHANGELOG section, with a safe fallback.
-          awk -v ver="$VERSION" '
+          # Betas (VERSION=2.1.0-beta.1) reuse their base version's section.
+          awk -v ver="$BASE_VERSION" '
             BEGIN { p = 0 }
             index($0, "## " ver) == 1 { p = 1; next }
             /^## / && p { exit }
@@ -324,7 +350,11 @@ jobs:
             echo "## Install"
             echo ""
             echo "- Recommended: \`LocalMind-$TAG-cpu.apk\` (arm64 + x86_64, works on every supported device)."
-            echo "- GPU phones: \`LocalMind-$TAG-gpu.apk\` (arm64 only, requires a working Vulkan driver; best effort)."
+            if ls dist/LocalMind-*-gpu.apk > /dev/null 2>&1; then
+              echo "- GPU phones: \`LocalMind-$TAG-gpu.apk\` (arm64 only, requires a working Vulkan driver; best effort)."
+            else
+              echo "- GPU build: not included in this release (the best-effort Vulkan build was unavailable); the CPU APK above runs on all supported devices."
+            fi
             echo "- Verify a download with \`sha256sum -c SHA256SUMS.txt\`."
             echo "- Then choose any llama.cpp-compatible \`.gguf\` model in the app (Qwen2.5 1.5B / Gemma 2 2B / Llama 3.2 1B in Q4_K_M are good starting points)."
             echo ""
