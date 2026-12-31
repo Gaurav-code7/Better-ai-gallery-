@@ -350,7 +350,11 @@ jobs:
             echo "## Install"
             echo ""
             echo "- Recommended: \`LocalMind-$TAG-cpu.apk\` (arm64 + x86_64, works on every supported device)."
-            echo "- GPU phones: \`LocalMind-$TAG-gpu.apk\` (arm64 only, requires a working Vulkan driver; best effort)."
+            if ls dist/LocalMind-*-gpu.apk > /dev/null 2>&1; then
+              echo "- GPU phones: \`LocalMind-$TAG-gpu.apk\` (arm64 only, requires a working Vulkan driver; best effort)."
+            else
+              echo "- GPU build: not included in this release (the best-effort Vulkan build was unavailable); the CPU APK above runs on all supported devices."
+            fi
             echo "- Verify a download with \`sha256sum -c SHA256SUMS.txt\`."
             echo "- Then choose any llama.cpp-compatible \`.gguf\` model in the app (Qwen2.5 1.5B / Gemma 2 2B / Llama 3.2 1B in Q4_K_M are good starting points)."
             echo ""
